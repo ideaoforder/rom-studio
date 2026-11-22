@@ -10,6 +10,7 @@ with sync_playwright() as p:
     pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.goto(f"file://{REPO}/nes.html"); pg.wait_for_timeout(600)
     print("scrollWidth:", pg.evaluate("document.documentElement.scrollWidth"), "| doctype:", pg.evaluate("document.compatMode"))
+    pg.evaluate("setPlayerMode('custom')"); pg.wait_for_timeout(300)  # the rig's painter (the default is the game's own Mario)
     before = pg.evaluate("JSON.stringify(S.parts.head)")
     bb = pg.locator("#painter").bounding_box(); pg.touchscreen.tap(bb["x"] + 30, bb["y"] + bb["height"] - 30)
     print("tap painted:", before != pg.evaluate("JSON.stringify(S.parts.head)"))

@@ -66,6 +66,7 @@ with sync_playwright() as p:
     t = b.new_context(viewport={"width": 820, "height": 1180}, has_touch=True, is_mobile=True)
     t.route("https://cdnjs.cloudflare.com/**/js-yaml.min.js", lambda r: r.fulfill(path=JSYAML, content_type="text/javascript"))
     tp = t.new_page(); tp.on("pageerror", lambda e: errors.append("touch " + str(e))); tp.goto(f"file://{TD}/page.html"); tp.wait_for_timeout(400)
+    tp.evaluate("setPlayerMode('custom')"); tp.wait_for_timeout(200)  # the stage and d-pad belong to your own character
     print("d-pad visible on touch:", tp.is_visible("#dpad"))
     x0 = tp.evaluate("A.hero.x"); right = tp.locator("#dpad button[data-key=ArrowRight]")
     bb = right.bounding_box(); tp.dispatch_event("#dpad button[data-key=ArrowRight]", "pointerdown", {"pointerId": 1}); tp.wait_for_timeout(500); tp.dispatch_event("#dpad button[data-key=ArrowRight]", "pointerup", {"pointerId": 1})

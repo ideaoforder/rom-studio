@@ -14,7 +14,8 @@ Where this project stands and how to pick it up in an IDE. Written 2026-10-20 at
 
 Global state `S`: `rig, parts, palettes, names, rom, profile, objs, chrEdits, spritePals, palEdited, sfxEdits, music, musicEdited, ov{sel, area, variant, clip, slot, slotId, cat}, tab`. `snap()` / `restore()` / `persist()` (localStorage key `smb-skin-bench-v1`), undo/redo stacks of snaps.
 
-- **Player:** `S.rig` (YAML, js-yaml from cdnjs) + `S.parts` → `renderPose` → `compute()` → `S.derived.{raw, game, report, tiles}`. Shared 8×8 tiles: the first pose in the rig wins; `report[frame].forced` = the badges.
+- **Player mode** (`S.playerMode`, SMB only, saved in `snap()` and as `config.player`): `"original"` (the default) keeps the game's Mario & Luigi as the first Sprites object (`player: true`, built from `ROWS`/`TABLE`, palettes `player.mario/luigi/fire` at `$05E8/$05EC/$05F0`), painted like any other object; the Player tab is hidden and no rig is written. `"custom"` is the rig below: the Player tab shows, the player object is left out (`loadProfile`), `buildPlayerInto` writes the rig's tiles, palettes and names, rig tiles win over `chrEdits` (`tileAt`, `buildRom`) and the `player.*` palettes aren't exported. `setPlayerMode()` switches (both sides kept); the Mario object's facts has "Make your own character instead", the Player tab "Use the game's Mario & Luigi", and a Minecraft skin switches to custom. Saves, snapshots and projects from before the choice have a rig and no mode, so they load as custom (and build byte-identically).
+- **Player (custom):** `S.rig` (YAML, js-yaml from cdnjs) + `S.parts` → `renderPose` → `compute()` → `S.derived.{raw, game, report, tiles}`. Shared 8×8 tiles: the first pose in the rig wins; `report[frame].forced` = the badges.
 - **Profile-driven objects:** `SMB_PROFILE` (`nes-sprite-profile/1`): objects with frames as tile tokens (`"7C"`, `"7Ch"`, `"7Cv"`, `"."`), `cols`, optional per-tile palettes (`*` = cycling), clips, `category` (`objects` | `blocks`), per-object `chr_offset`. Palettes are by file offset with optional `count` and `rotate`. `loadProfile` → `S.objs`; painting writes `S.chrEdits[fileOffset]` (8×8 index grids), so shared tiles propagate.
 - **Blocks:** 30 metatile-derived objects at BG CHR (`chr_offset` 0x9010). Tile $24 (sky) is locked. Palettes are `{area}.bg0–bg3` and `{area}.sky`, plus `shimmer` (6 colors at 0x9D3; it overwrites bg3 color 1 every 8 frames).
 - **Sounds:** SFX are 6502 code with immediates; `SFX_KNOBS` / `SFX_TABLES` with `nz` flags (bytes the code branches on must stay nonzero). Exported as `byte_patches`.
@@ -252,6 +253,7 @@ export SMB_ROM="/path/to/Super Mario Bros. (World).nes"   # never commit it
 | `test_blocks.py` | metatiles vs ROM, BG palettes/shimmer/sky, Ruby parity, round trip |
 | `test_sounds.py`, `test_scope.py` | SFX model vs the real engine (py65, `sfx_truth.py`), scope trace |
 | `test_music.py` | page 6502 vs py65 (`music_truth.py`), repack lossless, space meter |
+| `test_player_mode.py` | SMB: the game's Mario & Luigi by default (untouched build, paint + recolor, JS == Ruby, reopen), switching to your own character and back, old saves open as the rig byte for byte |
 | `test_ipad.py` | the standalone `nes.html` at iPad size with touch |
 | `test_capture.py` | `tools/sprite_capture.lua` logic (lupa) |
 | `sfx_compare.js`, `music_test.js` | node versions of the model-vs-engine checks (`sfx_model.js`, `music_model.js`) |

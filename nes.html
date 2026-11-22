@@ -311,6 +311,7 @@ details > summary { cursor: pointer; font-size: 12px; color: var(--muted); }
 .choose canvas { width: 32px; height: 32px; background: var(--well); }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--panel); padding: 8px 14px; border-radius: var(--r); font-size: 13px; z-index: 30; max-width: calc(100% - 32px); }
 .help { color: var(--muted); font-size: 12px; margin: 0; }
+.modebar { grid-column: 1 / -1; margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .help a { color: inherit; }
 kbd { font-family: var(--f-mono); font-size: 11px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3px; padding: 0 4px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
@@ -397,6 +398,7 @@ kbd { font-family: var(--f-mono); font-size: 11px; border: 1px solid var(--line)
   </nav>
 
   <main class="bench" id="viewPlayer" role="tabpanel" aria-labelledby="tabPlayer">
+    <p class="modebar">You're playing as your own character. <button class="btn" type="button" id="btnOriginalPlayer">Use the game's Mario &amp; Luigi</button> <span class="help">Your character is kept for later.</span></p>
     <div class="col">
       <section class="panel" aria-labelledby="hParts">
         <div class="ph"><h2 id="hParts">Body parts</h2><span class="hint">drawn once, posed everywhere</span></div>
@@ -658,13 +660,16 @@ const SMB_PROFILE = {
     ground: { label: "Overworld", sky: "22" }, underground: { label: "Underground", sky: "0F" },
     castle: { label: "Castle", sky: "0F" }, water: { label: "Underwater", sky: "22" }
   },
+  objects_label: "Sprites",
   palettes: {
+    "player.mario": { offset: 0x05E8 }, "player.luigi": { offset: 0x05EC }, "player.fire": { offset: 0x05F0 },
     "water.1": { offset: 0x0CCC }, "water.2": { offset: 0x0CD0 }, "water.3": { offset: 0x0CD4 },
     "ground.1": { offset: 0x0CF0 }, "ground.2": { offset: 0x0CF4 }, "ground.3": { offset: 0x0CF8 },
     "underground.1": { offset: 0x0D14 }, "underground.2": { offset: 0x0D18 }, "underground.3": { offset: 0x0D1C },
     "castle.1": { offset: 0x0D38 }, "castle.2": { offset: 0x0D3C }, "castle.3": { offset: 0x0D40 }
   },
   palette_defaults: {
+    "player.mario": ["16", "27", "18"], "player.luigi": ["30", "27", "19"], "player.fire": ["37", "27", "16"],
     "water.1": ["10", "30", "27"], "water.2": ["16", "30", "27"], "water.3": ["0F", "30", "10"],
     "ground.1": ["1A", "30", "27"], "ground.2": ["16", "30", "27"], "ground.3": ["0F", "36", "17"],
     "underground.1": ["1C", "36", "17"], "underground.2": ["16", "30", "27"], "underground.3": ["0C", "3C", "1C"],
@@ -764,6 +769,21 @@ const SMB_PROFILE = {
     {"name": "Seaweed", "category": "blocks", "chr_offset": 36880, "palette": ["bg0"], "home": "water", "frames": {"plant": {"cols": 2, "tiles": "A4 EA E9 EB"}}, "clips": {}}
   ]
 };
+// The game's own Mario & Luigi, paintable like any other sprite: the default. The Player tab's rig is the other way,
+// a whole new character drawn as body parts (S.playerMode "custom"); then this object is left out (loadProfile).
+SMB_PROFILE.objects.unshift((() => {
+  const frames = {};
+  for (const row of ROWS) for (const [name, off, flips, ki] of row) {
+    const t = Array.from(TABLE.slice(off, off + 8)); if (ki != null) t[6] = KICK[ki];
+    frames[name] = { cols: 2, tiles: t.map((tile, i) => tile === 0xFC ? "." : hex2(tile) + (flips && flips.includes(i >> 1) && (i & 1) ? "h" : "")).join(" ") };
+  }
+  const run = (names, n) => names.map(f => [f, n]);
+  return { name: "Mario & Luigi", player: true, palette: ["player.mario", "player.luigi", "player.fire"], variant_labels: ["Mario", "Luigi", "Fire"], home: "ground", frames,
+    clips: { "big walk": run(["big walk 1", "big walk 2", "big walk 3"], 6), "small walk": run(["small walk 1", "small walk 2", "small walk 3"], 6),
+      "big swim": run(["big swim 1", "big swim 2", "big swim 3"], 8), "small swim": run(["small swim 1", "small swim 2", "small swim 3"], 8),
+      climb: run(["big climb 1", "big climb 2"], 8), grow: run(["small standing", "growing", "big standing", "growing"], 8) },
+    note: "The game's own player. Mario and Luigi share these drawings; only their colors differ (Fire is Fire Mario's). Small frames use only the bottom half." };
+})());
 // Background palettes: bg0-bg2 per area, bg3 (whose first color the game cycles through "shimmer"), and the sky color.
 Object.assign(SMB_PROFILE.palettes, {"water.bg0": {"offset": 3256}, "water.bg1": {"offset": 3260}, "water.bg2": {"offset": 3264}, "water.bg3": {"offset": 2530, "rotate": "shimmer"}, "water.sky": {"offset": 1503, "count": 1}, "ground.bg0": {"offset": 3292}, "ground.bg1": {"offset": 3296}, "ground.bg2": {"offset": 3300}, "ground.bg3": {"offset": 2534, "rotate": "shimmer"}, "ground.sky": {"offset": 1504, "count": 1}, "underground.bg0": {"offset": 3328}, "underground.bg1": {"offset": 3332}, "underground.bg2": {"offset": 3336}, "underground.bg3": {"offset": 2538, "rotate": "shimmer"}, "underground.sky": {"offset": 1505, "count": 1}, "castle.bg0": {"offset": 3364}, "castle.bg1": {"offset": 3368}, "castle.bg2": {"offset": 3372}, "castle.bg3": {"offset": 2542, "rotate": "shimmer"}, "castle.sky": {"offset": 1506, "count": 1}, "shimmer": {"offset": 2515, "count": 6}});
 
@@ -882,6 +902,7 @@ const S = {
   derived: { raw: {}, game: {}, report: {}, tiles: {} },
   skins: { p1: null, p2: null },
   error: "",
+  playerMode: "original", // SMB: "original" = the game's Mario & Luigi (a Sprites object), "custom" = the rig on the Player tab
   profile: null, objs: [], chrEdits: {}, spritePals: {}, spritePalsEdited: false, palEdited: {}, mech: {}, sfxEdits: {}, music: null, musicEdited: false,
   ov: { sel: 0, area: null, variant: 0, clip: null, slot: 0, hoverOff: null, slotId: null, cat: "objects" }, tab: "player"
 };
@@ -1091,15 +1112,17 @@ function mechPatches() {
 }
 function buildRom() {
   const out = S.rom.slice();
-  if (S.profile.player === "smb") buildPlayerInto(out);
+  const rig = rigOffsets();
+  if (customPlayer()) buildPlayerInto(out);
   const vEdits = new Map(), C = S.profile.chr_ram;
-  for (const [off, px] of Object.entries(chrEditsWithLinks())) { if (C && Number(off) >= C.vbase) vEdits.set(Number(off), px); else encodeTile(px, out, Number(off)); }
+  for (const [off, px] of Object.entries(chrEditsWithLinks())) { if (rig.has(Number(off))) continue; if (C && Number(off) >= C.vbase) vEdits.set(Number(off), px); else encodeTile(px, out, Number(off)); }
   if (vEdits.size) chrRamPack(out, vEdits);
   if (S.profile.player === "smb") for (const [off, v] of Object.entries(S.sfxEdits)) out[Number(off)] = v;
   for (const [off, v] of Object.entries(mechPatches())) out[Number(off)] = v;
   if (S.profile.player === "smb") { const mb = musicRegionPatch(); if (mb) out.set(mb, fileOf(SND.regionStart)); }
   for (const [id, cols] of Object.entries(S.spritePals)) {
     const meta = S.profile.palettes[id]; if (meta && meta.same_as) continue;
+    if (customPlayer() && id.startsWith("player.")) continue; // the rig's own palettes are written by buildPlayerInto
     if (meta) for (const at of [meta.offset, ...(meta.mirror || [])]) cols.forEach((h, i) => { out[at + i] = parseInt(h, 16) & 0x3F; });
   }
   return out;
@@ -1524,9 +1547,10 @@ async function downloadProject(name) {
   const enc = new TextEncoder(), smb = S.profile.player === "smb";
   if (smb && S.musicEdited && S.music) { const r = musicCompile(); if (r && r.errors.length) { toast("Music won't fit or has a problem: " + r.errors[0]); return; } } // a guard, not a failure
   const config = { name: (name || "").trim() || defaultProjectName(), input: "original.nes", output: `${base}.nes`, ips: `${base}.ips`, profile: "profile.json" };
-  if (smb) Object.assign(config, { rig: "rig.yml", frames: "frames.png", palettes: S.palettes, names: S.names });
+  if (smb) config.player = S.playerMode;
+  if (customPlayer()) Object.assign(config, { rig: "rig.yml", frames: "frames.png", palettes: S.palettes, names: S.names });
   const entries = [];
-  if (smb) await tryPart("player art", async () => {
+  if (customPlayer()) await tryPart("player art", async () => {
     const [png, pjson] = await partsPng(), rig = emitRig(S.rig);
     entries.push({ name: "parts.png", data: png }, { name: "parts.json", data: enc.encode(pjson) }, { name: "rig.yml", data: enc.encode(rig) });
   });
@@ -1561,7 +1585,7 @@ async function downloadProject(name) {
 // ======================================================================= history + persistence
 const undoStack = [], redoStack = [];
 let lastCk = { key: "", t: 0 };
-const snap = () => JSON.stringify({ game: S.profile ? S.profile.game : undefined, projectName: S.projectName || undefined, rig: S.rig, parts: S.parts, palettes: S.palettes, names: S.names, chrEdits: S.chrEdits, spritePals: S.spritePals, spritePalsEdited: S.spritePalsEdited, palEdited: S.palEdited, mech: S.mech, sfxEdits: S.sfxEdits, music: S.musicEdited ? S.music : null, musicEdited: S.musicEdited });
+const snap = () => JSON.stringify({ game: S.profile ? S.profile.game : undefined, projectName: S.projectName || undefined, playerMode: S.playerMode, rig: S.rig, parts: S.parts, palettes: S.palettes, names: S.names, chrEdits: S.chrEdits, spritePals: S.spritePals, spritePalsEdited: S.spritePalsEdited, palEdited: S.palEdited, mech: S.mech, sfxEdits: S.sfxEdits, music: S.musicEdited ? S.music : null, musicEdited: S.musicEdited });
 function checkpoint(key) {
   const now = performance.now();
   if (key && key === lastCk.key && now - lastCk.t < 1200) { lastCk.t = now; return; }
@@ -1571,6 +1595,7 @@ function checkpoint(key) {
 function restore(json) {
   const o = JSON.parse(json);
   S.projectName = o.projectName || null;
+  setPlayerMode(o.playerMode || "custom", true); // saved before the choice existed = the rigged character
   Object.assign(S, { rig: o.rig, parts: o.parts, palettes: o.palettes, names: o.names, chrEdits: o.chrEdits || {}, spritePals: o.spritePals || S.spritePals, spritePalsEdited: !!o.spritePalsEdited, palEdited: o.palEdited || (o.spritePalsEdited ? Object.fromEntries(Object.keys(o.spritePals || {}).map(k => [k, true])) : {}), mech: o.mech || {}, sfxEdits: o.sfxEdits || {}, musicEdited: !!o.musicEdited, music: o.musicEdited ? o.music : (MU.orig ? JSON.parse(JSON.stringify(MU.orig)) : null) });
   fullRefresh();
 }
@@ -1635,7 +1660,7 @@ function startOver() {
   Object.assign(S, { chrEdits: {}, palEdited: {}, spritePalsEdited: false, mech: {}, sfxEdits: {}, musicEdited: false, projectName: null });
   if (MU.orig) S.music = JSON.parse(JSON.stringify(MU.orig));
   if (S.rom) for (const [id, m] of Object.entries(S.profile.palettes || {})) if (!m.same_as) S.spritePals[id] = Array.from(S.rom.slice(m.offset, m.offset + (m.count || 3)), hex2);
-  if (S.profile.player === "smb") { try { bootSample(); } catch (e) { /* rig library unavailable */ } }
+  if (S.profile.player === "smb") { try { bootSample(); } catch (e) { /* rig library unavailable */ } setPlayerMode("original", true); }
   TZ.fn = null; TZ.slot = null; TZ.pinned = false;
   fullRefresh(); persist();
   toast("Started over. Undo brings your work back.");
@@ -2132,6 +2157,8 @@ async function openProjectFiles(files) {
   let did = [];
   const cfg = bag["config.json"] ? JSON.parse(dec.decode(bag["config.json"])) : null;
   const profName = Object.keys(bag).find(n => /profile\.json$/i.test(n));
+  const mode = cfg && (cfg.player || (cfg.rig ? "custom" : "original")); // SMB: projects from before the choice have a rig
+  if (mode && !profName) setPlayerMode(mode, true); else if (mode) S.playerMode = mode;
   if (profName) { loadProfile(JSON.parse(dec.decode(bag[profName]))); did.push("profile"); }
   const nesName = (cfg && bag[cfg.input] && cfg.input) || Object.keys(bag).find(n => /^(original|smb)\.nes$/i.test(n)) || Object.keys(bag).find(n => /\.nes$/i.test(n) && !/hacked/i.test(n));
   if (nesName && setRom(bag[nesName], nesName)) did.push("ROM");
@@ -2187,6 +2214,7 @@ function offerSkin(img) {
 }
 function useSkin(which, img) {
   checkpoint("");
+  if (!customPlayer()) { setPlayerMode("custom", true); setTab("player"); } // a skin is drawn onto your own character
   const faces = skinFaces(img);
   if (which === 1) { applySkinP1(faces); toast(`Player 1 drawn from skin · colors ${S.palettes.player1.join(" ")}`); }
   else applySkinP2(faces);
@@ -2993,7 +3021,7 @@ function compileMusic(model, regionSize = SND.regionEnd - SND.regionStart) {
 const TOK = /^([0-9A-Fa-f]{2,3})(h)?(v)?$/;
 function loadProfile(p) {
   if (!p || !Array.isArray(p.objects) || !p.rom || p.rom.chr_offset == null) throw new Error("That profile is missing rom.chr_offset or objects.");
-  const objs = p.objects.map(o => {
+  const objs = p.objects.filter(o => !(o.player && S.playerMode === "custom")).map(o => {
     const base = o.chr_offset != null ? o.chr_offset : p.rom.chr_offset;
     const area = o.chr_area && p.chr_ram && p.chr_ram.areas[o.chr_area];
     const tileOff = idx => {
@@ -3030,7 +3058,7 @@ function loadProfile(p) {
       }
       frames[fname] = { cols, rows: toks.length / cols, w: cols * 8, h: toks.length / cols * 8, slots };
     }
-    return { name: o.name, sky: o.sky, group: o.group || "", chr_banks: o.chr_banks, chr_alt: o.chr_alt || [], category: o.category || "objects", palette: o.palette || [1], color_match: o.color_match || [], labels: o.variant_labels || [], home: o.home, frames, clips: o.clips || {}, note: o.note || "" };
+    return { name: o.name, player: !!o.player, sky: o.sky, group: o.group || "", chr_banks: o.chr_banks, chr_alt: o.chr_alt || [], category: o.category || "objects", palette: o.palette || [1], color_match: o.color_match || [], labels: o.variant_labels || [], home: o.home, frames, clips: o.clips || {}, note: o.note || "" };
   });
   S.profile = p; S.objs = objs; LINKS = null;
   $("#tabObjects").textContent = p.objects_label || "Enemies & items";
@@ -3041,17 +3069,28 @@ function loadProfile(p) {
   const hasPlayer = p.player === "smb";
   $("#tabBlocks").hidden = !objs.some(o => o.category === "blocks");
   $("#tabMech").hidden = !p.mechanics;
-  $("#tabPlayer").hidden = !hasPlayer; $("#tabSounds").hidden = !hasPlayer; $("#tabMusic").hidden = !hasPlayer;
+  $("#tabPlayer").hidden = !hasPlayer || S.playerMode !== "custom"; $("#tabSounds").hidden = !hasPlayer; $("#tabMusic").hidden = !hasPlayer;
   for (const id of ["btnSkin1", "btnSkin2"]) $("#" + id).hidden = !hasPlayer;
-  if (!hasPlayer) setTab("objects");
+  if (!hasPlayer || (S.playerMode !== "custom" && S.tab === "player")) setTab("objects");
 }
-const rigOffsets = () => S.profile.player !== "smb" ? new Set() : new Set(Object.keys(S.derived.tiles || {}).map(t => CHR_OFFSET + Number(t) * 16));
+const customPlayer = () => S.profile && S.profile.player === "smb" && S.playerMode === "custom";
+// switch between the game's own Mario & Luigi and your own rigged character (both kept, so switching back loses nothing)
+function setPlayerMode(m, quiet) {
+  if (!S.profile || S.profile.player !== "smb" || S.playerMode === m) return;
+  if (!quiet) checkpoint("");
+  S.playerMode = m; S.ov = { ...S.ov, sel: 0, variant: 0, clip: null, slot: 0, slotId: null };
+  loadProfile(S.profile);
+  if (quiet) return;
+  fullRefresh(); setTab(m === "custom" ? "player" : "objects");
+  toast(m === "custom" ? "Using your own character. Mario & Luigi's own art is kept for when you switch back." : "Back to the game's Mario & Luigi. Your own character is kept for later.");
+}
+const rigOffsets = () => !customPlayer() ? new Set() : new Set(Object.keys(S.derived.tiles || {}).map(t => CHR_OFFSET + Number(t) * 16));
 function tileAt(off) {
-  if (S.chrEdits[off]) return S.chrEdits[off];
-  if (S.profile.player === "smb" && off >= CHR_OFFSET && off < CHR_OFFSET + 0x1000) {
+  if (customPlayer() && off >= CHR_OFFSET && off < CHR_OFFSET + 0x1000) { // the rig owns its tiles
     const t = S.derived.tiles[(off - CHR_OFFSET) / 16];
     if (t) return t;
   }
+  if (S.chrEdits[off]) return S.chrEdits[off];
   return srcTile(off);
 }
 function composeFrame(f, flags = "") {
@@ -3083,7 +3122,7 @@ function palIdFor(o, p, area = objArea(o)) { // 3 -> "ground.3", "bg1" -> "groun
   return m && m.same_as ? m.same_as : id;
 }
 function paletteN(o, n) {
-  if (n === 0 && S.profile.player === "smb") return [null, ...S.palettes.player1.map(rgbOf)];
+  if (n === 0 && S.profile.player === "smb") return [null, ...(customPlayer() ? S.palettes.player1 : S.spritePals["player.mario"] || ["16", "27", "18"]).map(rgbOf)];
   const id = palIdFor(o, n);
   return S.spritePals[id] ? [null, ...S.spritePals[id].map(rgbOf)] : objColors(o, S.ov.variant);
 }
@@ -3404,6 +3443,9 @@ function renderObjFacts() {
   if (clash.length) row("Heads up", `${clash.length} of these tiles are also player tiles; your edits here win.`, "warn");
   if (!S.rom) row("ROM", "Not loaded: original art shows as a checkerboard. You can still paint from scratch.", "warn");
   if (o.note) row("Note", o.note);
+  if (o.player) box.append(el("div", { class: "row" }, el("span", { class: "k" }, "Your own"),
+    el("span", {}, el("button", { type: "button", class: "btn", style: "white-space: normal; text-align: left", onclick: () => setPlayerMode("custom") }, "Make your own character instead"),
+      " Draw body parts once (or use a Minecraft skin) and ROM Studio poses them into every frame.")));
 }
 // --- preview
 const ostage = $("#ostage"), octx = ostage.getContext("2d");
@@ -3486,7 +3528,7 @@ function setTab(t) {
   if (isObjTab()) { S.ov.cat = t; renderObjects(); } else if (t === "sounds") sfxRender(false); else if (t === "music") musRefresh(); else if (t === "mech") renderMech(); else layoutPainter();
   if (t !== "music" && MU.src) musStop();
 }
-$("#tabPlayer").onclick = () => setTab("player"); $("#tabObjects").onclick = () => setTab("objects"); $("#tabSounds").onclick = () => setTab("sounds"); $("#tabBlocks").onclick = () => setTab("blocks"); $("#tabMusic").onclick = () => setTab("music"); $("#tabMech").onclick = () => setTab("mech");
+$("#tabPlayer").onclick = () => setTab("player"); $("#btnOriginalPlayer").onclick = () => setPlayerMode("original"); $("#tabObjects").onclick = () => setTab("objects"); $("#tabSounds").onclick = () => setTab("sounds"); $("#tabBlocks").onclick = () => setTab("blocks"); $("#tabMusic").onclick = () => setTab("music"); $("#tabMech").onclick = () => setTab("mech");
 function mechValue(k) {
   const v = S.mech[k.id];
   if (k.kind === "toggle") return !!v;
@@ -3625,6 +3667,7 @@ function spritePalConfig() {
   const out = {};
   for (const [id, cols] of Object.entries(S.spritePals)) {
     const m = S.profile.palettes[id]; if (!m || m.same_as) continue;
+    if (customPlayer() && id.startsWith("player.")) continue;
     out[id] = { offset: m.offset, colors: cols };
     for (const mo of m.mirror || []) out[`${id}@${mo}`] = { offset: mo, colors: cols }; // the game keeps a second copy
   }
@@ -4411,6 +4454,7 @@ function bootSample() {
     if (saved) {
       const o = JSON.parse(saved); validateRig(o.rig); S.projectName = o.projectName || null;
       Object.assign(S, { rig: o.rig, parts: o.parts, palettes: o.palettes, names: o.names, chrEdits: o.chrEdits || {}, spritePals: o.spritePals || {}, spritePalsEdited: !!o.spritePalsEdited, palEdited: o.palEdited || (o.spritePalsEdited ? Object.fromEntries(Object.keys(o.spritePals || {}).map(k => [k, true])) : {}), mech: o.mech || {}, sfxEdits: o.sfxEdits || {}, musicEdited: !!(o.musicEdited && o.music), music: o.musicEdited ? o.music : null });
+      S.playerMode = o.playerMode || "custom"; // saved before the choice existed = the rigged character
       restored = true;
     }
   } catch (e) { restored = false; }

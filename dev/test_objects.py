@@ -68,23 +68,24 @@ with sync_playwright() as p:
 
     page.set_input_files("#fRom", ROM); page.wait_for_timeout(300)
     page.click("#tabObjects"); page.wait_for_timeout(300)
+    page.click(".oitem >> nth=1"); page.wait_for_timeout(150)  # Goomba (Mario & Luigi come first)
     page.screenshot(path=f"{T}/objects_goomba.png", full_page=True)
 
     # paint on Goomba walk (top-left pixel area) with color 1
     paint(page, 0.3, 0.3)
     # Koopa: paint walk 1 lower-right (tile A9) and check Paratroopa shares it
-    page.click(".oitem >> nth=1"); page.wait_for_timeout(150)
+    page.click(".oitem >> nth=2"); page.wait_for_timeout(150)
     paint(page, 0.8, 0.9)
     r = page.evaluate("""() => {
       const A9 = 0x8010 + 0xA9*16;
       const para = S.objs.find(o => o.name === 'Koopa Paratroopa');
-      const g = composeFrame(para.frames['fly 1']), k = composeFrame(S.objs[1].frames['walk 1']);
+      const g = composeFrame(para.frames['fly 1']), k = composeFrame(S.objs.find(o => o.name === 'Koopa Troopa').frames['walk 1']);
       const same = JSON.stringify(g.slice(16).map(r=>r.slice(8))) === JSON.stringify(k.slice(16).map(r=>r.slice(8)));
       return { edits: Object.keys(S.chrEdits).map(o => (Number(o)-0x8010)/16).map(t => t.toString(16)), sharedUpdated: same, facts: document.querySelector('#ofacts').innerText.split('\\n').slice(0,4).join(' | ') };
     }""")
     print("after painting:", r)
     # fireball: paint + palette change on ground.2 (shared by red koopa, spiny...)
-    page.click(".oitem >> nth=2"); page.wait_for_timeout(150)
+    page.click(".oitem >> nth=3"); page.wait_for_timeout(150)
     paint(page, 0.5, 0.5)
     page.click("#opalSlots .slot >> nth=1"); page.click("#opicker button >> nth=33")
     print("ground.2 now:", page.evaluate("S.spritePals['ground.2']"), "| shared note:", page.inner_text("#opalShared"))
