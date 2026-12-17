@@ -174,6 +174,8 @@ const GAMES = [
     can: "Mario & Luigi (or your own character), enemies & items, blocks, sounds, music, mechanics" },
   { id: "smb2", sys: "nes", title: "Super Mario Bros. 2", rom: "Super Mario Bros. 2 (USA) (Rev 1)", crc: 0xCA594ACE, art: "dream",
     can: "All four players, enemies, items, bosses, every world's blocks, mechanics" },
+  { id: "smb3", sys: "nes", title: "Super Mario Bros. 3", rom: "Super Mario Bros. 3 (USA) (Rev 1)", profile: "Super Mario Bros. 3 (USA) (Rev 1)", crc: 0x2E6301ED, art: "sunset",
+    can: "Mario & Luigi in all 7 suits, enemies, items, bosses, every level's tiles, mechanics" },
   { id: "mm3", sys: "nes", title: "Mega Man 3", rom: "Mega Man 3 (USA)", crc: 0x603AAA57, art: "bolts",
     can: "Mega Man & his weapons, Rush, bosses, enemies, blocks, mechanics" },
   { id: "contra", sys: "nes", title: "Contra", rom: "Contra (USA)", crc: 0xF6035030, art: "jungle",
@@ -214,6 +216,10 @@ const LABELS = { // each returns SVG markup for a label box of w x h
   map: (w, h) => `<rect width="${w}" height="${h}" fill="#e9d6a6"/>${Array.from({ length: 24 }, (_, i) => { const x = i % 6, y = Math.floor(i / 6); return (x * 7 + y * 3) % 5 < 2 ? `<rect x="${x * w / 6 + 1}" y="${y * h / 4 + 1}" width="${w / 6 - 2}" height="${h / 4 - 2}" fill="#5d9e4a" opacity=".75"/>` : ""; }).join("")}
     <path d="M${w * .08} ${h * .86} C ${w * .3} ${h * .7}, ${w * .2} ${h * .3}, ${w * .5} ${h * .38} S ${w * .8} ${h * .2}, ${w * .9} ${h * .12}" stroke="#7a3b1c" stroke-width="2.5" stroke-dasharray="4 4" fill="none"/>
     <circle cx="${w * .9}" cy="${h * .12}" r="4" fill="#b3262e"/>`,
+  sunset: (w, h) => `<rect width="${w}" height="${h}" fill="#f6a04d"/><rect y="${h * .45}" width="${w}" height="${h * .55}" fill="#e2563a"/>
+    <circle cx="${w * .3}" cy="${h * .48}" r="${h * .2}" fill="#ffe08a"/><path d="M0 ${h} V ${h * .7} Q ${w * .2} ${h * .5} ${w * .42} ${h * .72} T ${w * .85} ${h * .62} T ${w} ${h * .7} V ${h} Z" fill="#7a2f5a"/>
+    <path d="M0 ${h} V ${h * .86} Q ${w * .35} ${h * .74} ${w * .6} ${h * .88} T ${w} ${h * .84} V ${h} Z" fill="#3d1a3a"/>
+    <g fill="#fff3c4">${[[.7, .14], [.84, .28], [.58, .22], [.92, .1]].map(([x, y]) => `<rect x="${w * x}" y="${h * y}" width="3" height="3"/>`).join("")}</g>`,
   meadow: (w, h) => `<rect width="${w}" height="${h}" fill="#bfe7ff"/><ellipse cx="${w * .2}" cy="${h * .78}" rx="${w * .16}" ry="${h * .5}" fill="#58b85a"/>
     <ellipse cx="${w * .55}" cy="${h * .86}" rx="${w * .2}" ry="${h * .62}" fill="#3f9b52"/><ellipse cx="${w * .88}" cy="${h * .82}" rx="${w * .14}" ry="${h * .45}" fill="#58b85a"/>
     <rect y="${h * .86}" width="${w}" height="${h * .14}" fill="#c98a4a"/><g fill="#fff"><circle cx="${w * .3}" cy="${h * .2}" r="${h * .07}"/><circle cx="${w * .37}" cy="${h * .18}" r="${h * .09}"/><circle cx="${w * .44}" cy="${h * .21}" r="${h * .06}"/></g>`,

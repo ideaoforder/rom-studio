@@ -70,6 +70,21 @@ Global state `S`: `rig, parts, palettes, names, rom, profile, objs, chrEdits, sp
   - **Shots on screen up to 5** (`wN.shots`, which now carry `default` = the ROM value and an `install`). The fire routine ($D0DA) already searches slots max..1. Weapon-vs-enemy collision ($FB7B, the only one; every caller JSRs it) checked only slots 3..1: it now starts at 5 (`$FB86`). Slot 4 is Mega Man's slide/landing dust (hard-coded at $D047, $D3CB, $D6D1, object type 0), which would then hurt enemies, so $FB95 is rewritten to also skip type 0 (the anim checks $D7–$D9, Rush, become one `SBC #$D7; CMP #3` to make room). Weapons are type 1 or ≥ $80. A shot in slot 4 can be replaced by dust; explosions (type $10) can sit in any free slot, as in the original.
   - Checked by `test_mechanics.py` (enemy in slot 30 pinned 70 px ahead, shots moved onto it): 16 shots kill an 8-health enemy at full, leave 2–4 at ½, 4–6 at ¼; held B fires 30+ with 5 on screen; a slot-5 shot hits; dust doesn't.
 
+## Super Mario Bros. 3 (USA, Rev 1 / PRG1)
+
+`SMB3_PROFILE`: MMC3, 256 KB PRG + 128 KB CHR (393,232 bytes, the same size as Mega Man 3; detection checks `PowerUp_Palettes` and `Player_PUpRootPage`). Built by `dev/gen_smb3/` from the captainsouthbird/smb3 disassembly, read as text and matched against your ROM.
+
+- **8×16 sprites, 1 KB banks.** `chr_banks` entries 0–3 are the two 2 KB BG banks (R0/R1), 4–7 the sprite banks R2–R5 (`PatTable_BankSel+2..5` at $071B–$071E). R3 = 4 (common items), R4/R5 per object (`ObjectGroup_PatTableSel`).
+- **Players.** 7 objects, one per suit. `Player_Draw` builds a frame from `PFxx` (3×2 8×16 sprites, `$F1` = empty; bottom-left == bottom-middle means the right half mirrors the left). The $1000 page is `Player_PUpRootPage[suit] + Player_FramePageOff[frame]`, so a suit's frames span up to 4 pages: the object's `chr_banks` has extra entries 8–10 for pages 1–3, and those frames' tokens use `2xx`. Small and Frog share root $50; Big, Fire and Hammer share $54 (so they share most art). Colors: `pu.*` = `PowerUp_Palettes` (bank 8), Mario/Luigi for Small/Super/Raccoon, one set each for Fire/Frog/Tanooki/Hammer (+ the statue). The world map uses its own copies of these colors (`InitPals_Per_MapPUp`, not linked).
+- **Enemies, items, bosses.** Captured by spawning each object ID in 1-1 (`cap_objects.py`): what the game actually draws, including objects with their own draw routines (bosses, Bros with their hammers, Lakitu). Behind-background sprites are dropped when an object also has normal ones (the pipe masks piranhas use). Palettes are per level tileset (`{tileset}.0–3` = `PalSet_*` sprite set 8, which 1-1 uses).
+- **Level tiles.** One blocks object per tileset (13), every 16×16 tile from `Tile_Layout_TS*` grouped by palette, BG banks from `Level_BG_Pages1/2`. The animated half (R1, `PT2_Anim` $60/$62/$64/$66) is shown and painted at its first frame. Background palettes `{tileset}.bg0–3` are BG set 0.
+- **Mechanics** (`mech.py`, checked by `dev/test_smb3_mech.py`):
+  - **Invincible:** `Player_GetHurt` (bank 0) starts with `RTS`. Pits and lava still kill.
+  - **Infinite lives:** `DEC Player_Lives,X` (bank 30, map return) becomes `LDA`.
+  - **Lives at the start / start suit:** the new-game `LDA #4 / STA Player_Lives` and the two `LDA #0 / STA World_Map_Power` (bank 24); `Level_Initialize` copies the map power into `Player_Suit`.
+  - **P-Wing levels:** the level-start check `LDA Map_Power_Disp / CMP #8 / BNE` loses its `BNE`, so every level starts with `Player_Power = $7F` and `Player_FlyTime = $FF` (only Raccoon/Tanooki can use it; other suits clear fly time on landing).
+  - **Jump / gravity / speed:** `Player_RootJumpVel` (-$38, sqrt scaling); the mid-air `LDY #5` and `LDY #1` (rising with A held); `LDY #$18/$28/$38` (walk, run, full P) plus the $40 cap in `Player_ApplyXVelocity`.
+
 ## Super Mario Bros. 2 (USA, Rev 1 / PRG1)
 
 `SMB2_PROFILE`: MMC3, 128 KB PRG + 128 KB CHR (262,160 bytes). It's built by `dev/gen_smb2/` from the Xkeeper0/smb2 disassembly, which rebuilds PRG1 byte for byte. PRG0 differs in 8,000+ bytes, so detection checks a PRG1-only byte run, and PRG0 is unsupported for now.
@@ -258,7 +273,7 @@ export SMB_ROM="/path/to/Super Mario Bros. (World).nes"   # never commit it
 | `test_capture.py` | `tools/sprite_capture.lua` logic (lupa) |
 | `sfx_compare.js`, `music_test.js` | node versions of the model-vs-engine checks (`sfx_model.js`, `music_model.js`) |
 
-Other games: `MM3_ROM`, `SMB2_ROM`, `CONTRA_ROM` and `CV_ROM` add `test_mm3`, `test_mm3_rush`…, `test_smb2(_mech)`, `test_contra(_mech)` and `test_castlevania(_mech)`.
+Other games: `MM3_ROM`, `SMB2_ROM`, `SMB3_ROM`, `CONTRA_ROM` and `CV_ROM` add `test_mm3`, `test_mm3_rush`…, `test_smb2(_mech)`, `test_smb3(_mech)`, `test_contra(_mech)` and `test_castlevania(_mech)`.
 
 Each test writes scratch output to `dev/<name>_test/` (ignored by git).
 
