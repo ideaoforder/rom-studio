@@ -83,6 +83,7 @@ Global state `S`: `rig, parts, palettes, names, rom, profile, objs, chrEdits, sp
   - **Infinite lives:** `DEC Player_Lives,X` (bank 30, map return) becomes `LDA`.
   - **Lives at the start / start suit:** the new-game `LDA #4 / STA Player_Lives` and the two `LDA #0 / STA World_Map_Power` (bank 24); `Level_Initialize` copies the map power into `Player_Suit`.
   - **P-Wing levels:** the level-start check `LDA Map_Power_Disp / CMP #8 / BNE` loses its `BNE`, so every level starts with `Player_Power = $7F` and `Player_FlyTime = $FF` (only Raccoon/Tanooki can use it; other suits clear fly time on landing).
+  - **Friction** (choice): the stopping (F) and skid (S) columns of `Player_XAccelMain`/`Player_XAccelPseudoFrac` (bank 8). Stopping averages `Main + Frac/256` a frame; it's scaled 1.5×/2×/3× but kept at or under 1.875, because at exactly 2 the speed bounces between +1 and −1 and never settles. Ice rows are untouched.
   - **Jump / gravity / speed:** `Player_RootJumpVel` (-$38, sqrt scaling); the mid-air `LDY #5` and `LDY #1` (rising with A held); `LDY #$18/$28/$38` (walk, run, full P) plus the $40 cap in `Player_ApplyXVelocity`.
 
 ## Super Mario Bros. 2 (USA, Rev 1 / PRG1)

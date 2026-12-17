@@ -1,6 +1,6 @@
 """SMB3 mechanics knobs: byte patterns located in your ROM (offsets checked against the disassembly's code)."""
-import re
-from asm import ROM, RAM
+import re, math
+from asm import ROM, RAM, table, find
 def at(hexs, n=1):
     p = bytes.fromhex(hexs.replace(" ", "")); hits = [m.start() for m in re.finditer(re.escape(p), ROM[:0x40010])]
     assert len(hits) == n, (hexs, [hex(h) for h in hits]); return hits[0]
@@ -18,6 +18,7 @@ def mechanics():
     run = at(f"A0 28 AD {w('Player_Power')} C9 7F") + 1; power = run + 9; assert ROM[power - 1:power + 1] == b"\xA0\x38"
     cap = at(f"A2 00 A0 40 A5 {RAM['Player_XVel']:02X} 10 07 A0 C0 49 FF 18 69 01 85 0F C9 40")   # Player_ApplyXVelocity: the $40 speed cap
     caps = [cap + 3, cap + 9, cap + 18]
+    fr = friction()
     lives_k = [
       {"id": "invincible", "label": "Invincible", "kind": "toggle", "help": "Enemies can't hurt Mario. Falling in a pit or lava still costs a life.",
        "patches": [{"offset": hurt, "hex": "60"}]},
@@ -36,9 +37,33 @@ def mechanics():
       {"id": "speed", "label": "Run speed", "kind": "percent", "values": [75, 100, 125, 150], "default": 100,
        "help": "Top walking, running and full-P-meter speed (the speed cap rises to match).",
        "bytes": [{"offset": o, "n": 1, "mode": "mul", "signed": True, "max": 127} for o in [walk, run, power] + caps]},
+      fr,
     ]
     return lives_k
 def presets():
     return {"Super Mario": {"invincible": True, "lives": True, "startsuit": 3},
             "Moon jump": {"jump": 150, "gravity": 50},
             "Fly forever": {"startsuit": 5, "pwing": True, "invincible": True}}
+
+FRICTION = [(100, "Slippery (normal)"), (150, "A bit grippy"), (200, "Grippy"), (300, "Super grippy")]
+def friction():
+    """Player_XAccelMain / Player_XAccelPseudoFrac (bank 8): per suit, with and without B, columns F (stopping), N, S (skid).
+    Speed changes by Main + (carry from PseudoFrac + Counter_Wiggly) each frame, so stopping averages Main + Frac/256
+    (-0.625 px/16 a frame for most suits). We scale that, keeping it under 2 (at exactly 2 the speed bounces between
+    +1 and -1 instead of settling at 0), and scale the skid (turning around) rate with it. Ice rows are left alone."""
+    main, frac = table(8, "Player_XAccelMain", 56), table(8, "Player_XAccelPseudoFrac", 56)
+    bank8 = 0x10 + 8 * 0x2000
+    m_off = bank8 + find(8, [b & 255 for b in main]); f_off = bank8 + find(8, frac)
+    opts = []
+    for pct, label in FRICTION:
+        patches = []
+        for row in range(7):
+            for col in (0, 4):
+                i = row * 8 + col; d = -main[i] * 256 - frac[i]         # stopping rate, 1/256ths of a speed unit a frame
+                d = min(round(d * pct / 100), 480); m = -math.ceil(d / 256)
+                if pct != 100:
+                    patches += [{"offset": m_off + i, "hex": f"{m & 255:02X}"}, {"offset": f_off + i, "hex": f"{(-m * 256 - d) & 255:02X}"},
+                                {"offset": m_off + i + 2, "hex": f"{round(main[i + 2] * pct / 100):02X}"}]
+        opts.append({"value": pct, "label": label, "patches": patches})
+    return {"id": "friction", "label": "Friction", "kind": "choice", "default": 100, "options": opts,
+            "help": "How quickly Mario stops when you let go, and how fast he turns around. Ice is still icy."}

@@ -55,10 +55,16 @@ def fly(path):         # Raccoon run-and-flap for 4 s: highest point (screen y, 
     nes = level(path); ys = []
     for t in range(240): nes[FLASH] = 0x20; run(nes, 1, R | B | (A if t % 6 < 3 else 0)); ys.append(Y(nes))
     return min(ys), nes[FLY]
+def stop(path):        # run right with B, let go: frames until stopped, and whether it stays stopped
+    nes = level(path)
+    for _ in range(70): nes[FLASH] = 0x20; run(nes, 1, R | B)
+    vs = []
+    for _ in range(120): nes[FLASH] = 0x20; run(nes, 1); vs.append(nes[XVEL])
+    return vs.index(0) if 0 in vs else None, all(v == 0 for v in vs[-30:])
 with sync_playwright() as p:
     pw = p.chromium.launch()
     v = {tag: build(pw, st, tag) for tag, st in [("base", {}), ("jump150", {"jump": 150}), ("grav50", {"gravity": 50}), ("speed150", {"speed": 150}),
-         ("inv", {"invincible": True}), ("kit", {"startlives": 9, "startsuit": 3, "lives": True}), ("pwing", {"startsuit": 3, "pwing": True}), ("racc", {"startsuit": 3})]}
+         ("inv", {"invincible": True}), ("kit", {"startlives": 9, "startsuit": 3, "lives": True}), ("pwing", {"startsuit": 3, "pwing": True}), ("racc", {"startsuit": 3}), ("grip2", {"friction": 200}), ("grip3", {"friction": 300})]}
 P = {k: x[0] for k, x in v.items()}
 j0, j1 = jump(P["base"]), jump(P["jump150"]); checks[f"jump 150%: {j0} -> {j1} px"] = j1 > j0 * 1.3
 f0, f1 = fall(P["base"]), fall(P["grav50"]); checks[f"gravity 50%: tap-jump airtime {f0} -> {f1} frames"] = f1 > f0 * 1.2
@@ -66,6 +72,8 @@ s0, s1 = top(P["base"]), top(P["speed150"]); checks[f"run speed 150%: top X spee
 g0, g1 = goomba(P["base"]), goomba(P["inv"]); checks[f"invincible: Super Mario after the Goomba is suit {g1} (normally {g0})"] = g0 == 0 and g1 == 1
 k = boot(P["kit"]); kl, km = k[LIVES], k[MAPPOW]; checks[f"new game: {kl} lives, map power {km} (Raccoon)"] = kl == 9 and km == 3
 (h0, _), (h1, ft) = fly(P["racc"]), fly(P["pwing"]); checks[f"P-Wing levels: endless fly time ({ft}), flying up to y {h1} (without: {h0})"] = ft == 255 and h1 < h0 - 100
+(t0, _), (t2, ok2), (t3, ok3) = stop(P["base"]), stop(P["grip2"]), stop(P["grip3"])
+checks[f"friction: stops in {t0} -> {t2} (grippy) -> {t3} frames (super grippy), and stays stopped"] = t0 and t2 and t3 and t3 < t2 < t0 * 0.7 and ok2 and ok3
 checks["Ruby parity + reopen round trip for every variant"] = all(x[1] and x[2] for x in v.values())
 for k_, ok in checks.items(): print(("PASS " if ok else "FAIL ") + k_)
 print("errors:", errors or "none")
