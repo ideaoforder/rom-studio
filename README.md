@@ -40,7 +40,7 @@ A copier header (512 extra bytes) is removed automatically. `ruby tools/snes_bui
 
 | Game | ROM | Size | CRC32 (.z64) | What you can edit |
 |---|---|---|---|---|
-| Super Mario 64 | Super Mario 64 (USA) | 8,388,608 | `3CE60709` | Mario's colours (cap & shirt, overalls, gloves, shoes, skin, hair), with presets |
+| Super Mario 64 | Super Mario 64 (USA) | 8,388,608 | `3CE60709` | Mario's colours (cap & shirt, overalls, gloves, shoes, skin, hair, eyes) with presets; paint his cap emblem, eyes, moustache, sideburns and buttons; a 3D preview drawn from the ROM |
 
 `.z64`, `.v64` and `.n64` dumps all open; downloads are `.z64`. `ruby tools/n64_build.rb build config.json` rebuilds an N64 project zip byte for byte.
 

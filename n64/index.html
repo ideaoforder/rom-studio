@@ -28,6 +28,23 @@
 .pick input[type=color]:disabled { width: 34px; height: 24px; opacity: .7; cursor: default; }
 @media (max-width: 560px) { .slot { grid-template-columns: 1fr auto auto; } .slot output, .slot .btn { display: none; } }
 #presets .btn { display: inline-flex; align-items: center; gap: 6px; }
+#tabs { align-self: flex-start; }
+.pics { display: grid; grid-template-columns: minmax(150px, 190px) minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 620px) { .pics { grid-template-columns: minmax(0, 1fr); } #texList { flex-direction: row; flex-wrap: wrap; } }
+#texList { display: flex; flex-direction: column; gap: 2px; }
+#texList button { text-align: left; border: 1px solid transparent; background: transparent; border-radius: var(--r); padding: 4px 6px; cursor: pointer; display: flex; gap: 8px; align-items: center; }
+#texList button:hover { border-color: var(--line); }
+#texList button[aria-current="true"] { border-color: var(--sel); box-shadow: inset 0 0 0 1px var(--sel); }
+#texList canvas { width: 32px; height: 32px; border-radius: 3px; flex: none; image-rendering: pixelated; }
+#texList .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: auto; flex: none; }
+.checker { background: repeating-conic-gradient(#d8d4cc 0 25%, #bdb8af 0 50%) 0 0 / 16px 16px; }
+.paintbox { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.canvasbox { border-radius: var(--r); align-self: flex-start; width: min(100%, 420px); aspect-ratio: 1; box-shadow: inset 0 0 0 1px var(--line); }
+#paint { width: 100%; height: 100%; touch-action: none; cursor: crosshair; image-rendering: pixelated; }
+.inkrow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.inkrow input[type=color] { width: 56px; height: 40px; border: 1px solid var(--line); border-radius: var(--r); background: transparent; padding: 2px; }
+#texSwatches { display: flex; flex-wrap: wrap; gap: 4px; }
+#texSwatches .sw { width: 28px; height: 28px; }
 .dots { display: inline-flex; } .dots i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
 .dots i + i { margin-left: -4px; }
 .well.stage { display: block; padding: 0; min-height: 0; background: radial-gradient(34% 5% at 50% 89%, rgba(0,0,0,.55), transparent), linear-gradient(#2d3a52, var(--well) 78%); }
@@ -64,15 +81,50 @@
 
   <section class="n64" id="viewArt" hidden>
     <main class="panel">
-      <div class="ph"><h2>Mario's colours</h2><span class="hint">3D games shade with two colours per part: the colour, and its shadow</span></div>
-      <div class="presets" id="presets"></div>
-      <div id="slots"></div>
-      <label class="own"><input type="checkbox" id="ownShades"> Pick the shadow colours myself (otherwise each shadow is the colour at half brightness, like the game's own)</label>
+      <nav class="seg" id="tabs" aria-label="What to change">
+        <button type="button" data-tab="colours" aria-pressed="true">Colours</button>
+        <button type="button" data-tab="pictures" id="tabPictures" aria-pressed="false">Pictures</button>
+      </nav>
+      <div id="viewColours">
+        <div class="ph"><h2>Mario's colours</h2><span class="hint">3D games shade with two colours per part: the colour, and its shadow</span></div>
+        <div class="presets" id="presets"></div>
+        <div id="slots"></div>
+        <label class="own"><input type="checkbox" id="ownShades"> Pick the shadow colours myself (otherwise each shadow is the colour at half brightness, like the game's own)</label>
+      </div>
+      <div id="viewPictures" hidden>
+        <div class="ph"><h2 id="texTitle">Pictures</h2><span class="hint">see-through pixels show the colour underneath</span></div>
+        <div class="pics">
+          <div id="texList"></div>
+          <div class="paintbox">
+            <div class="tools">
+              <div class="seg" id="toolSeg" aria-label="Tool">
+                <button type="button" data-tool="pen">Pencil</button>
+                <button type="button" data-tool="fill">Fill</button>
+                <button type="button" data-tool="erase">See-through</button>
+                <button type="button" data-tool="pick">Pick colour</button>
+              </div>
+              <div class="seg" id="sizeSeg" aria-label="Pencil size">
+                <button type="button" data-size="1">1</button><button type="button" data-size="2">2</button><button type="button" data-size="3">3</button>
+              </div>
+              <label class="own"><input type="checkbox" id="mirror"> Mirror</label>
+            </div>
+            <div class="canvasbox checker"><canvas id="paint" aria-label="The picture, 32 by 32 pixels"></canvas></div>
+            <div class="inkrow">
+              <input type="color" id="inkIn" aria-label="Pencil colour">
+              <div id="texSwatches"></div>
+            </div>
+            <div class="tools">
+              <button class="btn" type="button" id="btnTexClear">Make it all see-through</button>
+              <button class="btn" type="button" id="btnTexReset">Back to the game's picture</button>
+            </div>
+          </div>
+        </div>
+      </div>
     </main>
     <aside class="panel" id="previewPanel">
       <div class="ph"><h2>Mario</h2><span class="hint">drag to turn him</span></div>
       <div class="well stage"><canvas id="mario" aria-label="Mario, drawn from your ROM with these colours"></canvas></div>
-      <p class="hint">Drawn from your ROM: his model, his standing pose, and the game's lighting. These colours change Mario in every level. The letter on his cap is a picture, not a colour, so it stays as it is. The spinning head on the title screen is separate and keeps its colours for now.</p>
+      <p class="hint">Drawn from your ROM: his model, his standing pose, and the game's lighting. These colours change Mario in every level. Paint the letter on his cap, his eyes, moustache and buttons under Pictures. The spinning head on the title screen is separate and keeps its look for now.</p>
     </aside>
   </section>
 </div>

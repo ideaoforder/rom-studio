@@ -71,18 +71,24 @@
   // Default shade for a main colour: the game's own shades are exactly half the main colour.
   const halfOf = h => h.match(/../g).map(x => (parseInt(x, 16) >> 1).toString(16).padStart(2, "0")).join("").toUpperCase();
 
-  // state: {colors: {slotId: {main: "RRGGBB", shade: "RRGGBB"}}}
+  // Pictures: RGBA16 words, big-endian; state keeps a changed picture as hex (4 digits a pixel, row by row)
+  const texWords = (segs, t) => { const d = segs[t.seg], o = new Uint16Array(t.w * t.h); for (let i = 0; i < o.length; i++) o[i] = (d[t.at + 2 * i] << 8) | d[t.at + 2 * i + 1]; return o; };
+  const wordsHex = w => Array.from(w, x => x.toString(16).padStart(4, "0")).join("").toUpperCase();
+  const hexWords = h => Uint16Array.from(h.match(/..../g), x => parseInt(x, 16));
+  // state: {colors: {slotId: {main: "RRGGBB", shade: "RRGGBB"}}, textures: {textureId: hex}}
   // An edited segment is unpacked, patched, and stored uncompressed past the end of the original ROM; the level script
   // command that loaded it (LOAD_MIO0, 0x18) becomes LOAD_RAW (0x17) pointing at the new copy. Nothing is recompressed.
   function build(P, rom, state, segs) {
     segs = segs || decodeSegments(P, rom);
-    const colors = state.colors || {}, touched = new Set(P.colors.filter(c => colors[c.id]).map(c => c.seg));
+    const colors = state.colors || {}, texs = state.textures || {};
+    const touched = new Set([...P.colors.filter(c => colors[c.id]), ...(P.textures || []).filter(t => texs[t.id])].map(c => c.seg));
     if (!touched.size) { const out = rom.slice(); fixCrc(out); return out; }
     const out = new Uint8Array(P.rom.grow_to); out.set(rom);
     for (const s of P.segments) {
       if (!touched.has(s.id)) continue;
       const d = segs[s.id].slice();
       for (const c of P.colors) if (c.seg === s.id && colors[c.id]) writeSlot(d, c, colors[c.id]);
+      for (const t of P.textures || []) if (t.seg === s.id && texs[t.id]) d.set(texs[t.id].match(/../g).map(x => parseInt(x, 16)), t.at);
       if (s.to + d.length > out.length) throw new Error(`${s.label} doesn't fit in the grown ROM.`);
       out.set(d, s.to);
       out.set([0x17, 0x0C, 0x00, s.seg], s.load); put32(out, s.load + 4, s.to); put32(out, s.load + 8, s.to + d.length);
@@ -90,5 +96,5 @@
     fixCrc(out);
     return out;
   }
-  root.N64Rom = { normalize, order, matches, mio0, crc, fixCrc, decodeSegments, slotColors, halfOf, build };
+  root.N64Rom = { normalize, order, matches, mio0, crc, fixCrc, decodeSegments, slotColors, halfOf, texWords, wordsHex, hexWords, build };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -20,6 +20,26 @@ window.N64_PROFILES.push({
     { id: "skin", label: "Skin", seg: "mario", at: 0x60 },
     { id: "hair", label: "Hair & moustache", seg: "mario", at: 0x78 },
   ],
+  // RGBA16 pictures in a segment (5 bits each of red, green, blue, then 1 bit: drawn or see-through).
+  // See-through pixels show the colour of the part underneath (the cap behind the emblem, the skin around the eyes).
+  textures: [
+    { id: "emblem", label: "Cap emblem", seg: "mario", at: 0x1890, w: 32, h: 32 },
+    { id: "eyes", label: "Eyes", seg: "mario", at: 0x3090, w: 32, h: 32 },
+    { id: "eyes_half", label: "Eyes (blinking)", seg: "mario", at: 0x3890, w: 32, h: 32 },
+    { id: "eyes_shut", label: "Eyes (shut)", seg: "mario", at: 0x4090, w: 32, h: 32 },
+    { id: "eyes_dead", label: "Eyes (knocked out)", seg: "mario", at: 0x7890, w: 32, h: 32 },
+    { id: "moustache", label: "Moustache", seg: "mario", at: 0x2890, w: 32, h: 32 },
+    { id: "sideburns", label: "Sideburns", seg: "mario", at: 0x2090, w: 32, h: 32 },
+    { id: "buttons", label: "Buttons", seg: "mario", at: 0x1090, w: 32, h: 32 },
+  ],
+  // Colours that live in pictures. `slot`: the pictures follow that colour slot (the moustache and sideburns are their
+  // own pictures, but should match the hair). Otherwise the tint gets its own row (eye colour). `pick` says which
+  // pixels change: "opaque" = all drawn ones, "blue" = the irises. Each picture's commonest such colour becomes the
+  // new colour and the rest keep their brightness relative to it. Only the page uses this; builds see the pictures.
+  tints: [
+    { id: "hair", slot: "hair", textures: ["moustache", "sideburns"], pick: "opaque" },
+    { id: "eyes", label: "Eyes", textures: ["eyes", "eyes_half"], pick: "blue" },
+  ],
   // The preview: segment 4 is the unpacked Mario data, 0x17 his geo layouts (stored raw at 0x1279B0).
   // geo = mario_geo_load_body; anim = the Mario animation table, MARIO_ANIM_IDLE_HEAD_LEFT (0xC3), first frame.
   preview: { segments: { "04": "mario", "17": 0x1279B0 }, geo: 0x17002CE0, anim: { table: 0x4EC000, index: 0xC3, frame: 0 } },

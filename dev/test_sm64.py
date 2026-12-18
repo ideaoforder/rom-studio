@@ -3,7 +3,7 @@ Optional boot check: mupen64plus (ui-console + rice video plugin) and xvfb-run o
 mupen64plus-video-rice mupen64plus-rsp-hle xvfb).
 1. The page opens the ROM in all three byte orders; the colour slots read back the decomp's defaults; the preview
    reads Mario's model, idle pose and textures from the ROM and draws him in the current colours.
-2. A preset + a hand-picked colour -> download -> Ruby build is byte-identical -> the IPS rebuilds the same ROM.
+2. A preset + a hand-picked colour + pictures painted with pointer strokes -> download -> Ruby build is byte-identical -> the IPS rebuilds the same ROM.
 3. Reopening the downloaded project and downloading again gives the same ROM; an untouched build is the original.
 4. Both builds boot; in the attract demo, the pixels that differ are red/blue in the original and green in the edit."""
 import os, sys, json, zipfile, subprocess, shutil, hashlib
@@ -71,6 +71,26 @@ with sync_playwright() as p:
     pg.get_by_role("button", name="Green (Luigi)").click(); pg.evaluate("renderMario()"); after = pix()
     check("preview draws Mario; the Luigi preset turns his red to green", before[0] > 20000 and before[1] > 3000 and after[2] > 3000 and after[1] < before[1] // 3, (before, after))
     pg.click("#btnUndo")
+    # pictures that carry colours: the moustache and sideburns follow the hair; eye colour recolours only the irises
+    setc = lambda i, h: pg.locator(".slot").nth(i).locator("input[type=color]").nth(0).evaluate(f"(e) => {{ e.value = '{h}'; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }}")
+    hair_row = [c["id"] for c in pg.evaluate("S.P.colors")].index("hair")
+    setc(hair_row, "#f0c020")
+    tx = pg.evaluate("Object.fromEntries(Object.entries(S.textures).map(([k, v]) => [k, Array.from(N64Rom.hexWords(v))]))")
+    blond = lambda w: (w & 1) == 0 or ((w >> 11) & 31) >= ((w >> 1) & 31)  # red >= blue: no dark-red/black left
+    check("hair colour carries the moustache and sideburns", set(tx) == {"moustache", "sideburns"} and all(((w >> 11) & 31) > 20 for w in tx["moustache"] if w & 1) and all(blond(w) for w in tx["sideburns"]), sorted(tx))
+    setc(hair_row + 1, "#20b040")
+    e0 = pg.evaluate("Array.from(N64Rom.texWords(S.segs, S.P.textures.find(t => t.id === 'eyes')))"); e1 = pg.evaluate("Array.from(N64Rom.hexWords(S.textures.eyes))")
+    changed_px = [(a, b) for a, b in zip(e0, e1) if a != b]
+    check("eye colour changes only the blue iris pixels, to green", len(changed_px) >= 40 and all(((a >> 1) & 31) > ((a >> 11) & 31) + 7 for a, _ in changed_px) and all(((b >> 6) & 31) > ((b >> 1) & 31) for _, b in changed_px) and "eyes_half" in pg.evaluate("S.textures"), len(changed_px))
+    # a hand-painted moustache stops following
+    pg.click("#tabPictures"); pg.locator("#texList button").nth(5).click(); pg.evaluate("S.tool = 'fill'; S.ink = 0x003F; renderPictures()")
+    bx = pg.locator("#paint").bounding_box(); w0 = pg.evaluate("S.textures.moustache"); m0 = pg.evaluate("Array.from(N64Rom.hexWords(S.textures.moustache))")
+    first = next(i for i, w in enumerate(m0) if w & 1); pg.mouse.click(bx["x"] + (first % 32 + .5) * bx["width"] / 32, bx["y"] + (first // 32 + .5) * bx["height"] / 32)
+    painted = pg.evaluate("S.textures.moustache"); pg.click("button[data-tab=colours]"); setc(hair_row, "#a040c0")
+    check("a hand-painted moustache keeps its paint; the sideburns still follow", painted != w0 and pg.evaluate("S.textures.moustache") == painted and pg.evaluate("S.textures.sideburns") != tx and "sideburns" in pg.evaluate("S.textures"))
+    for _ in range(4): pg.click("#btnUndo")
+    pg.evaluate("S.tex = 0; S.redo = []; updButtons()")
+    check("Undo walks back through hair, eyes and paint", pg.evaluate("Object.keys(S.textures).length + Object.keys(S.tints).length + Object.keys(S.colors).length") == 0, pg.evaluate("[S.textures, S.tints, S.colors]") if pg.evaluate("Object.keys(S.textures).length") else "")
     # 2. preset, then a colour picked by hand with its own shadow
     pg.get_by_role("button", name="Green (Luigi)").click()
     pg.check("#ownShades")
@@ -78,12 +98,35 @@ with sync_playwright() as p:
     state = pg.evaluate("S.colors")
     check("preset + hand-picked shadow in the state", state.get("cap", {}).get("main") == "00A000" and state.get("shoes", {}).get("shade") == "102030", state)
     pg.click("#btnUndo"); check("Undo takes the hand pick back", "shoes" not in pg.evaluate("S.colors")); pg.click("#btnRedo")
+    # paint: real pointer strokes on the cap emblem (white over the M), a fill, and a see-through pixel on the eyes
+    pg.click("#tabPictures"); pg.wait_for_timeout(200)
+    box = pg.locator("#paint").bounding_box(); cell = box["width"] / 32
+    at = lambda x, y: (box["x"] + (x + .5) * cell, box["y"] + (y + .5) * cell)
+    def stroke(pts):
+        pg.mouse.move(*at(*pts[0])); pg.mouse.down()
+        for q in pts[1:]: pg.mouse.move(*at(*q), steps=12)
+        pg.mouse.up()
+    pg.evaluate("S.ink = 0xFFFF; S.tool = 'pen'; S.size = 3; renderPictures()")
+    for y in range(7, 22, 2): stroke([(7, y), (25, y)])
+    pg.evaluate("S.ink = (20 << 6) | 1; renderPictures()"); stroke([(11, 8), (11, 20)]); stroke([(11, 19), (21, 19)])
+    emblem = pg.evaluate("Array.from(N64Rom.hexWords(S.textures.emblem))")
+    check("pencil strokes paint the emblem (an L, no red left)", emblem[16 * 32 + 12] == (20 << 6) | 1 and not any(w >> 11 > 20 and (w >> 6) & 31 < 8 for w in emblem), emblem[16 * 32 + 12])
+    pg.click("#btnUndo"); u = pg.evaluate("Array.from(N64Rom.hexWords(S.textures.emblem))"); pg.click("#btnRedo")
+    check("Undo takes back one stroke", u != emblem and pg.evaluate("Array.from(N64Rom.hexWords(S.textures.emblem))") == emblem)
+    pg.locator("#texList button").nth(1).click(); pg.evaluate("S.tool = 'erase'; S.size = 1; renderPictures()"); stroke([(2, 2), (2, 2)])
+    pg.evaluate("S.tool = 'fill'; S.ink = 0x07C1; renderPictures()"); stroke([(0, 31), (0, 31)])
+    check("see-through and fill on the eyes", "eyes" in pg.evaluate("S.textures"))
+    pg.evaluate("cancelAnimationFrame(spin); spin = -1; S.view = { yaw: 0, pitch: 0.1 }; renderMario()")
+    reds = pg.evaluate("""(() => { const c = $('#mario'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height * .35).data; let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i + 3] && d[i] > 180 && d[i + 1] < 60 && d[i + 2] < 60) n++; return n; })()""")
+    check("the preview shows the painted emblem (no red M on the green cap)", reds < 20, reds)
     z, x, cfg, js, rb, r = download(pg, "edit")
     check("Ruby build == browser build", r.returncode == 0 and js == rb, r.stderr[-300:])
     check("built ROM grew to 16 MB with a valid boot checksum", len(js) == 0x1000000 and js[0x10:0x18] == crc6102(js), js[0x10:0x18].hex())
     ips = [n for n in zipfile.ZipFile(z).namelist() if n.endswith(".ips")][0]
     check("the IPS rebuilds the same ROM", apply_ips(z64, zipfile.ZipFile(z).read(ips)) == js, f"{len(zipfile.ZipFile(z).read(ips))} byte patch")
     seg = js[0x800000:0x800000 + 0x90]
+    check("painted pictures in the built ROM", js[0x800000 + 0x1890:0x800000 + 0x1890 + 0x800].hex().upper() == cfg["state"]["textures"]["emblem"] and js[0x800000 + 0x3090:0x800000 + 0x3890].hex().upper() == cfg["state"]["textures"]["eyes"])
     check("segment 4 copied raw with the new colours", seg[0x18:0x1B] == bytes.fromhex("005000") and seg[0x20:0x23] == bytes.fromhex("00A000") and seg[0x48 + 8:0x48 + 11] == bytes.fromhex("721C0E") and seg[0x48:0x4B] == bytes.fromhex("102030"))
     check("load command now LOAD_RAW", js[0x2ABCA0:0x2ABCAC].hex() == "170c00040080000000835378", js[0x2ABCA0:0x2ABCAC].hex())
     # the Ruby tool's own colour dump of the original

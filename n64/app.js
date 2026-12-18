@@ -1,5 +1,6 @@
 // ROM Studio (N64): the editor page. Game knowledge lives in profiles/*.js; formats in lib/rom.js.
-// What a project saves: S.colors ({slotId: {main, shade}}, only slots that differ from the ROM). Everything else is view state.
+// What a project saves: S.colors ({slotId: {main, shade}}) and S.textures ({textureId: RGBA16 hex}), only what differs
+// from the ROM. Everything else is view state.
 "use strict";
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
@@ -12,7 +13,8 @@ const el = (tag, attrs = {}, ...kids) => {
   return e;
 };
 const STORE = "rom-studio-n64-v1";
-const S = { P: null, rom: null, segs: null, model: null, colors: {}, ownShades: false, undo: [], redo: [], name: "", view: { yaw: -0.5, pitch: 0.12 } };
+const S = { P: null, rom: null, segs: null, model: null, colors: {}, textures: {}, tints: {}, ownShades: false, undo: [], redo: [], name: "", view: { yaw: -0.5, pitch: 0.12 },
+  tab: "colours", tex: 0, tool: "pen", size: 1, mirror: false, ink: 0xF801 /* red, drawn */ };
 
 // ------------------------------------------------------------------ model
 const orig = c => N64Rom.slotColors(S.segs, c);
@@ -24,15 +26,59 @@ function setSlot(c, v) {
 }
 const toCss = h => "#" + h.toLowerCase(), fromCss = c => c.slice(1).toUpperCase();
 
+// pictures: RGBA16 words (RRRRRGGGGGBBBBBA); A = 0 is see-through
+const texDefs = () => S.P.textures || [];
+const origWords = new Map(); // texture id -> the ROM's words
+function words(t) {
+  if (!origWords.has(t.id)) origWords.set(t.id, N64Rom.texWords(S.segs, t));
+  return S.textures[t.id] ? N64Rom.hexWords(S.textures[t.id]) : origWords.get(t.id).slice();
+}
+function setWords(t, w) { const h = N64Rom.wordsHex(w); if (h === N64Rom.wordsHex(origWords.get(t.id))) delete S.textures[t.id]; else S.textures[t.id] = h; }
+const rgbOf = w => [(w >> 11) & 31, (w >> 6) & 31, (w >> 1) & 31].map(x => Math.round(x * 255 / 31));
+const wordOf = (r, g, b) => (Math.round(r * 31 / 255) << 11) | (Math.round(g * 31 / 255) << 6) | (Math.round(b * 31 / 255) << 1) | 1;
+const cssOf = w => "#" + rgbOf(w).map(x => x.toString(16).padStart(2, "0")).join("");
+
+// tints: colours that live in pictures (see the profile's `tints`)
+const tintDefs = () => S.P.tints || [];
+const lum = w => { const [r, g, b] = rgbOf(w); return 0.299 * r + 0.587 * g + 0.114 * b; };
+const picks = { opaque: w => !!(w & 1), blue: w => { const [r, g, b] = rgbOf(w); return !!(w & 1) && b > r + 60 && b > g + 40; } };
+const refMemo = new Map();
+function tintRef(td, t) { // the picture's commonest pixel of the kind this tint changes
+  const k = td.id + ":" + t.id; if (refMemo.has(k)) return refMemo.get(k);
+  const n = new Map(); for (const w of origWords.get(t.id) || words(t)) if (picks[td.pick](w)) n.set(w, (n.get(w) || 0) + 1);
+  const best = [...n].sort((a, b) => b[1] - a[1])[0]; refMemo.set(k, best ? best[0] : null); return refMemo.get(k);
+}
+function tinted(td, t, target) { // target "RRGGBB" or null (= the game's own)
+  words(t); const o = origWords.get(t.id).slice(), ref = tintRef(td, t); if (!target || ref == null) return o;
+  const T = target.match(/../g).map(x => parseInt(x, 16)), lr = lum(ref);
+  for (let i = 0; i < o.length; i++) if (picks[td.pick](o[i])) { const f = (lum(o[i]) + 8) / (lr + 8); o[i] = wordOf(...T.map(c => Math.min(255, c * f))); }
+  return o;
+}
+const tintTarget = td => td.slot ? (() => { const c = S.P.colors.find(x => x.id === td.slot); return cur(c).main === orig(c).main ? null : cur(c).main; })() : S.tints[td.id] || null;
+const refHex = td => rgbOf(tintRef(td, texDefs().find(t => t.id === td.textures[0]))).map(x => x.toString(16).padStart(2, "0")).join("").toUpperCase();
+const tintShown = td => tintTarget(td) || refHex(td);
+// Moves pictures from one tint to the next, unless someone has painted them since (then they're theirs).
+function retint(td, from, to) {
+  for (const id of td.textures) {
+    const t = texDefs().find(x => x.id === id), w = words(t), was = tinted(td, t, from);
+    if (w.length === was.length && w.every((x, i) => x === was[i])) setWords(t, tinted(td, t, to));
+  }
+}
+function withTints(fn) { // run a colour change; pictures that follow a colour slot follow it
+  const before = tintDefs().filter(td => td.slot).map(td => [td, tintTarget(td)]);
+  fn();
+  for (const [td, from] of before) { const to = tintTarget(td); if (from !== to) retint(td, from, to); }
+}
+
 // ------------------------------------------------------------------ undo / persistence
-const snap = () => JSON.stringify({ colors: S.colors });
+const snap = () => JSON.stringify({ colors: S.colors, textures: S.textures, tints: S.tints });
 function checkpoint() { S.undo.push(snap()); if (S.undo.length > 100) S.undo.shift(); S.redo = []; updButtons(); }
-function restoreSnap(s) { S.colors = JSON.parse(s).colors; }
+function restoreSnap(s) { const o = JSON.parse(s); S.colors = o.colors; S.textures = o.textures || {}; S.tints = o.tints || {}; }
 function undo() { if (!S.undo.length) return; S.redo.push(snap()); restoreSnap(S.undo.pop()); changed(); }
 function redo() { if (!S.redo.length) return; S.undo.push(snap()); restoreSnap(S.redo.pop()); changed(); }
 function persist() {
   if (!S.P) return;
-  try { localStorage.setItem(STORE, JSON.stringify({ game: S.P.id, name: S.name, colors: S.colors })); } catch (e) { /* private mode: no autosave */ }
+  try { localStorage.setItem(STORE, JSON.stringify({ game: S.P.id, name: S.name, colors: S.colors, textures: S.textures, tints: S.tints })); } catch (e) { /* private mode: no autosave */ }
 }
 // N64 ROMs are too big for localStorage, so the ROM itself is kept in IndexedDB (this site's own, never uploaded).
 function romDb(mode, fn) {
@@ -60,7 +106,7 @@ function useRom(rom, state) {
   if (!P) return false;
   S.P = P; S.rom = rom; S.segs = N64Rom.decodeSegments(P, rom); S.model = null;
   try { if (P.preview) S.model = N64Model.read(P, rom, S.segs); } catch (e) { console.error(e); } // no preview, still editable
-  S.colors = state?.colors || {}; S.name = state?.name || ""; S.undo = []; S.redo = [];
+  S.colors = state?.colors || {}; S.textures = state?.textures || {}; S.tints = state?.tints || {}; refMemo.clear(); S.name = state?.name || ""; S.undo = []; S.redo = []; origWords.clear();
   $("#romChip").textContent = P.game; $("#romChip").className = "chip ok";
   $("#welcome").hidden = true; persist(); keepRom(rom); updButtons(); render(); return true;
 }
@@ -99,7 +145,7 @@ async function openProject(file) {
     if (/\.json$/i.test(file.name)) {
       const o = JSON.parse(new TextDecoder().decode(buf));
       if (!S.rom) { toast("Open the ROM first, then the backup."); return; }
-      checkpoint(); S.colors = o.state?.colors || o.colors || {}; changed(); return;
+      checkpoint(); S.colors = o.state?.colors || o.colors || {}; S.textures = o.state?.textures || o.textures || {}; S.tints = o.state?.tints || o.tints || {}; changed(); return;
     }
     const z = await unzip(buf), cfg = JSON.parse(new TextDecoder().decode(z["config.json"]));
     const got = z[cfg.original] ? N64Rom.normalize(z[cfg.original]) : S.rom && { rom: S.rom };
@@ -110,8 +156,8 @@ async function openProject(file) {
 }
 function startOver() {
   if (!S.P) return;
-  checkpoint(); S.colors = {}; S.name = ""; changed();
-  toast("Started over. Undo brings your colours back.");
+  checkpoint(); S.colors = {}; S.textures = {}; S.tints = {}; S.name = ""; changed();
+  toast("Started over. Undo brings your work back.");
 }
 
 // ------------------------------------------------------------------ download
@@ -124,8 +170,8 @@ function download() {
 function doDownload() {
   const base = fileSafe($("#dlName").value) || "rom-hack"; S.name = $("#dlName").value.trim(); persist();
   let out;
-  try { out = N64Rom.build(S.P, S.rom, { colors: S.colors }, S.segs); } catch (e) { toast(e.message); return; }
-  const enc = new TextEncoder(), state = { colors: S.colors };
+  try { out = N64Rom.build(S.P, S.rom, { colors: S.colors, textures: S.textures }, S.segs); } catch (e) { toast(e.message); return; }
+  const enc = new TextEncoder(), state = { colors: S.colors, textures: S.textures, tints: S.tints }; // tints: for reopening only
   const cfg = { format: "rom-studio-n64/1", game: S.P.id, name: S.name, original: "original.z64", profile: "profile.json", output: `${base}.z64`, state };
   const blob = zip([
     { name: "config.json", data: enc.encode(JSON.stringify(cfg, null, 1)) },
@@ -141,8 +187,12 @@ function doDownload() {
 // ------------------------------------------------------------------ rendering
 function render() {
   $("#viewArt").hidden = !S.P; if (!S.P) return;
+  document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.tab === S.tab)));
+  $("#tabPictures").hidden = !texDefs().length;
+  $("#viewColours").hidden = S.tab !== "colours"; $("#viewPictures").hidden = S.tab !== "pictures";
   $("#ownShades").checked = S.ownShades;
-  renderPresets(); renderSlots(); renderMario();
+  if (S.tab === "colours") { renderPresets(); renderSlots(); } else renderPictures();
+  renderMario();
 }
 function renderPresets() {
   const box = $("#presets"); box.replaceChildren(el("span", { class: "label" }, "Try"));
@@ -152,8 +202,8 @@ function renderPresets() {
   }
 }
 function applyPreset(name, mains) {
-  checkpoint(); S.colors = {};
-  for (const c of S.P.colors) if (mains[c.id]) setSlot(c, { main: mains[c.id], shade: N64Rom.halfOf(mains[c.id]) });
+  checkpoint();
+  withTints(() => { S.colors = {}; for (const c of S.P.colors) if (mains[c.id]) setSlot(c, { main: mains[c.id], shade: N64Rom.halfOf(mains[c.id]) }); });
   changed(); toast(`${name} colours`);
 }
 function renderSlots() {
@@ -171,7 +221,26 @@ function renderSlots() {
       el("label", { class: "pick" }, main, el("small", {}, "colour")),
       el("label", { class: "pick" }, shade, el("small", {}, "shadow")),
       el("output", {}, `#${v.main}`),
-      el("button", { type: "button", class: "btn", disabled: !edited, title: `Back to #${o.main}`, onclick: () => { checkpoint(); delete S.colors[c.id]; changed(); } }, "Reset")));
+      el("button", { type: "button", class: "btn", disabled: !edited, title: `Back to #${o.main}`, onclick: () => { checkpoint(); withTints(() => delete S.colors[c.id]); changed(); } }, "Reset")));
+  }
+  // colours that live in pictures and have their own row (eye colour)
+  for (const td of tintDefs().filter(x => !x.slot)) {
+    const v = tintShown(td), edited = !!S.tints[td.id];
+    const pick = el("input", { type: "color", value: toCss(v), "aria-label": `${td.label}: colour` });
+    const set = (hex, commit) => {
+      if (commit && before == null) before = snap();
+      const from = S.tints[td.id] || null, to = hex === refHex(td) ? null : hex;
+      retint(td, from, to); if (to) S.tints[td.id] = to; else delete S.tints[td.id];
+      if (!commit) return renderMario();
+      const was = before; before = null; if (snap() === was) return render();
+      S.undo.push(was); if (S.undo.length > 100) S.undo.shift(); S.redo = []; changed();
+    };
+    pick.addEventListener("input", e => { if (before == null) before = snap(); set(fromCss(e.target.value), false); });
+    pick.addEventListener("change", e => set(fromCss(e.target.value), true));
+    box.append(el("div", { class: "slot" + (edited ? " edited" : "") },
+      el("span", { class: "name" }, td.label), el("label", { class: "pick" }, pick, el("small", {}, "colour")), el("span", {}),
+      el("output", {}, `#${v}`),
+      el("button", { type: "button", class: "btn", disabled: !edited, onclick: () => { checkpoint(); retint(td, S.tints[td.id], null); delete S.tints[td.id]; changed(); } }, "Reset")));
   }
 }
 // Mario as the game draws him, from the ROM's own model, with the current colours. Drag to turn him.
@@ -181,6 +250,12 @@ function renderMario() {
   const w = Math.round((r.width || 300) * dpr), h = Math.round((r.height || 380) * dpr);
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   const byId = Object.fromEntries(S.P.colors.map(x => [x.id, x]));
+  for (const mt of S.model.textures) { // pictures you've painted replace the ROM's in the preview
+    const t = texDefs().find(d => d.seg + ":" + d.at === mt.ref), h = t && S.textures[t.id];
+    if (!h) { mt.px = mt.src; continue; }
+    if (mt.hex !== h) { mt.hex = h; const w = N64Rom.hexWords(h), px = new Uint8ClampedArray(w.length * 4); w.forEach((x, i) => px.set([...rgbOf(x), x & 1 ? 255 : 0], i * 4)); mt.edited = px; }
+    mt.px = mt.edited;
+  }
   N64Render.draw(c, S.model, (id, role) => cur(byId[id])[role].match(/../g).map(x => parseInt(x, 16)), S.view);
 }
 let spin = 0; // turns slowly until someone touches him
@@ -204,11 +279,91 @@ function marioEvents() {
 }
 // While a picker is open, show the colour without saving or adding undo steps; "change" commits one undo step.
 let before = null;
-function preview(c, v) { if (before == null) before = snap(); setSlot(c, v); renderMario(); }
+function preview(c, v) { if (before == null) before = snap(); withTints(() => setSlot(c, v)); renderMario(); }
 function commit(c, v) {
   const was = before ?? snap(); before = null;
-  setSlot(c, v); if (snap() === was) return render();
+  withTints(() => setSlot(c, v)); if (snap() === was) return render();
   S.undo.push(was); if (S.undo.length > 100) S.undo.shift(); S.redo = []; changed();
+}
+
+// ------------------------------------------------------------------ pictures
+const curTex = () => texDefs()[S.tex] || texDefs()[0];
+function drawWords(canvas, t, w, scale, grid) {
+  canvas.width = t.w * scale; canvas.height = t.h * scale;
+  const ctx = canvas.getContext("2d"); ctx.clearRect(0, 0, canvas.width, canvas.height);
+  for (let i = 0; i < w.length; i++) if (w[i] & 1) { ctx.fillStyle = cssOf(w[i]); ctx.fillRect((i % t.w) * scale, Math.floor(i / t.w) * scale, scale, scale); }
+  if (grid) {
+    ctx.strokeStyle = "rgba(0,0,0,.18)"; ctx.lineWidth = 1; ctx.beginPath();
+    for (let k = 1; k < t.w; k++) { ctx.moveTo(k * scale + .5, 0); ctx.lineTo(k * scale + .5, canvas.height); }
+    for (let k = 1; k < t.h; k++) { ctx.moveTo(0, k * scale + .5); ctx.lineTo(canvas.width, k * scale + .5); }
+    ctx.stroke();
+  }
+}
+function renderPictures() {
+  const list = $("#texList"); list.replaceChildren();
+  texDefs().forEach((t, i) => {
+    const c = el("canvas", { class: "checker" }); drawWords(c, t, words(t), 2, false);
+    list.append(el("button", { type: "button", "aria-current": String(i === S.tex), onclick: () => { S.tex = i; render(); } }, c, el("span", {}, t.label), S.textures[t.id] ? el("i", { class: "dot", title: "painted" }) : null));
+  });
+  const t = curTex(), w = words(t);
+  $("#texTitle").textContent = t.label;
+  drawWords($("#paint"), t, w, 12, true);
+  document.querySelectorAll("#toolSeg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.tool === S.tool)));
+  document.querySelectorAll("#sizeSeg button").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.size === S.size)));
+  $("#mirror").checked = S.mirror; $("#btnTexReset").disabled = !S.textures[t.id];
+  // the picture's own colours, most used first, then the ink
+  const count = new Map(); for (const x of w) if (x & 1) count.set(x, (count.get(x) || 0) + 1);
+  const sw = $("#texSwatches"); sw.replaceChildren();
+  sw.append(el("button", { type: "button", class: "sw clear", title: "See-through (shows the colour underneath)", "aria-pressed": String(S.tool === "erase"), onclick: () => { S.tool = "erase"; renderPictures(); } }));
+  for (const x of [...count.keys()].sort((a, b) => count.get(b) - count.get(a)).slice(0, 15))
+    sw.append(el("button", { type: "button", class: "sw", style: `background:${cssOf(x)}`, title: cssOf(x), "aria-pressed": String(S.tool !== "erase" && x === S.ink), onclick: () => { S.ink = x; if (S.tool === "erase" || S.tool === "pick") S.tool = "pen"; renderPictures(); } }));
+  $("#inkIn").value = cssOf(S.ink);
+}
+function texel(ev) {
+  const c = $("#paint"), r = c.getBoundingClientRect(), t = curTex();
+  const x = Math.floor((ev.clientX - r.left) * t.w / r.width), y = Math.floor((ev.clientY - r.top) * t.h / r.height);
+  return x < 0 || y < 0 || x >= t.w || y >= t.h ? null : [x, y];
+}
+function paintAt(ev, w) {
+  const p = texel(ev); if (!p) return false;
+  const t = curTex(), [x, y] = p, ink = S.tool === "erase" ? 0 : S.ink;
+  if (S.tool === "pick") { const v = w[y * t.w + x]; if (v & 1) { S.ink = v; S.tool = "pen"; } else S.tool = "erase"; renderPictures(); return false; }
+  const xs = S.mirror ? [x, t.w - 1 - x] : [x];
+  if (S.tool === "fill") {
+    let any = false;
+    for (const sx of xs) {
+      const from = w[y * t.w + sx]; if (from === ink) continue;
+      const stack = [[sx, y]];
+      while (stack.length) { const [a, b] = stack.pop(); if (a < 0 || b < 0 || a >= t.w || b >= t.h || w[b * t.w + a] !== from) continue; w[b * t.w + a] = ink; any = true; stack.push([a + 1, b], [a - 1, b], [a, b + 1], [a, b - 1]); }
+    }
+    return any;
+  }
+  let any = false;
+  for (const sx of xs) for (let dy = 0; dy < S.size; dy++) for (let dx = 0; dx < S.size; dx++) {
+    const a = sx + (sx === x ? dx : -dx), b = y + dy; if (a < 0 || b < 0 || a >= t.w || b >= t.h) continue;
+    if (w[b * t.w + a] !== ink) { w[b * t.w + a] = ink; any = true; }
+  }
+  return any;
+}
+function paintEvents() {
+  const c = $("#paint"); let stroke = null;
+  const show = () => { drawWords(c, curTex(), stroke.w, 12, true); setWords(curTex(), stroke.w); renderMario(); };
+  c.addEventListener("pointerdown", ev => {
+    if (!S.P) return; ev.preventDefault(); c.setPointerCapture(ev.pointerId);
+    stroke = { before: snap(), w: words(curTex()), any: false };
+    if (paintAt(ev, stroke.w)) { stroke.any = true; show(); }
+    if (S.tool === "fill" || S.tool === "pick") end();
+  });
+  c.addEventListener("pointermove", ev => { if (stroke && (S.tool === "pen" || S.tool === "erase") && paintAt(ev, stroke.w)) { stroke.any = true; show(); } });
+  const end = () => { if (!stroke) return; if (stroke.any) { S.undo.push(stroke.before); if (S.undo.length > 100) S.undo.shift(); S.redo = []; changed(); } stroke = null; };
+  c.addEventListener("pointerup", end); c.addEventListener("pointercancel", end);
+  document.querySelectorAll("#toolSeg button").forEach(b => { b.onclick = () => { S.tool = b.dataset.tool; renderPictures(); }; });
+  document.querySelectorAll("#sizeSeg button").forEach(b => { b.onclick = () => { S.size = +b.dataset.size; renderPictures(); }; });
+  $("#mirror").onchange = e => { S.mirror = e.target.checked; };
+  $("#inkIn").addEventListener("input", e => { const h = e.target.value; S.ink = wordOf(parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)); if (S.tool === "erase" || S.tool === "pick") S.tool = "pen"; });
+  $("#inkIn").addEventListener("change", () => renderPictures());
+  $("#btnTexReset").onclick = () => { const t = curTex(); checkpoint(); delete S.textures[t.id]; changed(); toast(`${t.label}: back to the game's picture`); };
+  $("#btnTexClear").onclick = () => { const t = curTex(); checkpoint(); setWords(t, new Uint16Array(t.w * t.h)); changed(); toast(`${t.label}: cleared. See-through shows the colour underneath.`); };
 }
 
 // ------------------------------------------------------------------ wiring
@@ -225,7 +380,8 @@ function init() {
     if (e.target.matches("input[type=text], textarea, select")) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
   });
-  marioEvents(); render();
+  document.querySelectorAll("#tabs button").forEach(b => { b.onclick = () => { S.tab = b.dataset.tab; render(); }; });
+  marioEvents(); paintEvents(); render();
   // a ROM inserted on the landing page (../index.html) opens as if it had been picked here; otherwise reopen the last one
   (window.RomHandoff ? RomHandoff.take() : Promise.resolve(null)).then(async f => {
     if (f) return openRom(f);

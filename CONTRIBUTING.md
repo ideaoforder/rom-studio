@@ -82,6 +82,9 @@ window.N64_PROFILES.push({
                to: 0x800000 }],                                   // where the edited copy goes, uncompressed
   colors: [{ id: "cap", label: "Cap & shirt", seg: "mario", at: 0x18 }],   // a Lights1 struct in the unpacked segment
   presets: { "Green (Luigi)": { cap: "00A000" } },               // main colours; shadows are half of each
+  textures: [{ id: "emblem", label: "Cap emblem", seg: "mario", at: 0x1890, w: 32, h: 32 }],   // RGBA16 pictures in a segment
+  tints: [{ id: "hair", slot: "hair", textures: ["moustache"], pick: "opaque" },  // pictures that follow a colour slot,
+          { id: "eyes", label: "Eyes", textures: ["eyes"], pick: "blue" }],      // or get a colour row of their own (page only)
   preview: { segments: { "04": "mario", "17": 0x1279B0 },         // segment number -> a profile segment id, or a raw ROM offset
              geo: 0x17002CE0,                                     // the geo layout to draw (segmented address)
              anim: { table: 0x4EC000, index: 0xC3, frame: 0 } },  // the pose: an animation table entry and frame

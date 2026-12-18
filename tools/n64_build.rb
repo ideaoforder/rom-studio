@@ -98,7 +98,8 @@ module N64Studio
 
   def build(p, rom, state)
     colors = state["colors"] || {}
-    touched = p["colors"].select { |c| colors[c["id"]] }.map { |c| c["seg"] }.uniq
+    texs = state["textures"] || {}
+    touched = (p["colors"].select { |c| colors[c["id"]] } + (p["textures"] || []).select { |t| texs[t["id"]] }).map { |c| c["seg"] }.uniq
     out = rom.b.dup
     unless touched.empty?
       segs = segments(p, rom)
@@ -108,6 +109,7 @@ module N64Studio
 
         d = segs[s["id"]].dup
         p["colors"].each { |c| write_slot(d, c, colors[c["id"]]) if c["seg"] == s["id"] && colors[c["id"]] }
+        (p["textures"] || []).each { |t| d[t["at"], t["w"] * t["h"] * 2] = [texs[t["id"]]].pack("H*") if t["seg"] == s["id"] && texs[t["id"]] }
         raise "#{s['label']} doesn't fit in the grown ROM." if s["to"] + d.bytesize > out.bytesize
 
         out[s["to"], d.bytesize] = d

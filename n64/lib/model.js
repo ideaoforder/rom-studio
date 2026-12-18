@@ -94,7 +94,7 @@
       const key = st.timg + ":" + st.tw + "x" + st.th; if (texKey.has(key)) return texKey.get(key);
       const [d, o] = seg(st.timg), px = new Uint8ClampedArray(st.tw * st.th * 4);
       for (let i = 0; i < st.tw * st.th; i++) { const c = u16(d, o + 2 * i); px.set([((c >> 11) & 31) * 255 / 31, ((c >> 6) & 31) * 255 / 31, ((c >> 1) & 31) * 255 / 31, c & 1 ? 255 : 0], i * 4); }
-      textures.push({ w: st.tw, h: st.th, px }); texKey.set(key, textures.length - 1); return textures.length - 1;
+      textures.push({ w: st.tw, h: st.th, px, src: px, ref: segName(st.timg) + ":" + (st.timg & 0xFFFFFF) }); texKey.set(key, textures.length - 1); return textures.length - 1;
     }
     function run(addr, M, depth) {
       if (depth > 16) throw new Error("Display lists nest too deep");
