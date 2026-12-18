@@ -11,5 +11,8 @@ dev/tz_test.png
 dev/mech_test/
 
 *.sfc
+*.z64
+*.v64
+*.n64
 *.smc
 *.bin

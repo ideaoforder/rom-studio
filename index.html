@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="ROM Studio">
 <title>ROM Studio</title>
-<meta name="description" content="Reskin and remix NES and SNES games in your browser. Bring your own ROM.">
+<meta name="description" content="Reskin and remix NES, SNES and N64 games in your browser. Bring your own ROM.">
 <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -93,6 +93,7 @@ a { color: inherit; }
 .card .art { display: grid; place-items: center; height: 168px; }
 .card .art svg { width: 132px; height: auto; filter: drop-shadow(0 6px 6px rgba(0,0,0,.22)); }
 .card .art svg.snes { width: 150px; }
+.card .art svg.n64 { width: 140px; }
 .card h4 { margin: 0; font-family: var(--f-pixel); font-weight: 400; font-size: 10.5px; line-height: 1.7; }
 .card .can { margin: 0; font-size: 13px; color: var(--muted); }
 .card .rom { margin-top: auto; font-family: var(--f-mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
@@ -133,11 +134,11 @@ footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--line)
       <div class="bay" aria-hidden="true">
         <div class="ghost" id="ghost"></div>
         <div class="incoming" id="incoming"></div>
-        <div class="slot"><span>NES · SNES</span></div>
+        <div class="slot"><span>NES · SNES · N64</span></div>
       </div>
       <button class="insert" id="insert" type="button">
         <b>INSERT CARTRIDGE</b>
-        <small>Tap to pick a ROM, or drop it here (.nes, .sfc, .smc or .zip)</small>
+        <small>Tap to pick a ROM, or drop it here (.nes, .sfc, .smc, .z64 or .zip)</small>
       </button>
       <p class="msg" id="msg" role="status" hidden></p>
       <input type="file" id="file" hidden>
@@ -159,6 +160,8 @@ footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--line)
     <div class="carts" id="nesCarts"></div>
     <div class="row-title"><h3>SUPER NES</h3><a href="snes/">open the SNES editor</a></div>
     <div class="carts" id="snesCarts"></div>
+    <div class="row-title"><h3>NINTENDO 64</h3><a href="n64/">open the N64 editor</a></div>
+    <div class="carts" id="n64Carts"></div>
   </section>
 
   <footer>
@@ -188,8 +191,10 @@ const GAMES = [
     can: "Mario & Luigi in every pose, Yoshi, enemies, level tiles, colours, mechanics" },
   { id: "mm7", sys: "snes", title: "Mega Man 7", rom: "Mega Man 7 (USA)", crc: 0x2D947536, art: "circuit",
     can: "Mega Man, the 8 robot masters, stage enemies & rooms, double jump, a starting kit" },
+  { id: "sm64", sys: "n64", title: "Super Mario 64", rom: "Super Mario 64 (USA)", crc: 0x3CE60709, art: "starry",
+    can: "Mario's colours: cap & shirt, overalls, gloves, shoes, skin, hair" },
 ];
-const EDITOR = { nes: "nes.html", snes: "snes/index.html" };
+const EDITOR = { nes: "nes.html", snes: "snes/index.html", n64: "n64/index.html" };
 const $ = s => document.querySelector(s);
 const hex8 = n => n.toString(16).toUpperCase().padStart(8, "0");
 
@@ -223,6 +228,9 @@ const LABELS = { // each returns SVG markup for a label box of w x h
   meadow: (w, h) => `<rect width="${w}" height="${h}" fill="#bfe7ff"/><ellipse cx="${w * .2}" cy="${h * .78}" rx="${w * .16}" ry="${h * .5}" fill="#58b85a"/>
     <ellipse cx="${w * .55}" cy="${h * .86}" rx="${w * .2}" ry="${h * .62}" fill="#3f9b52"/><ellipse cx="${w * .88}" cy="${h * .82}" rx="${w * .14}" ry="${h * .45}" fill="#58b85a"/>
     <rect y="${h * .86}" width="${w}" height="${h * .14}" fill="#c98a4a"/><g fill="#fff"><circle cx="${w * .3}" cy="${h * .2}" r="${h * .07}"/><circle cx="${w * .37}" cy="${h * .18}" r="${h * .09}"/><circle cx="${w * .44}" cy="${h * .21}" r="${h * .06}"/></g>`,
+  starry: (w, h) => `<rect width="${w}" height="${h}" fill="#1d2f6b"/><rect y="${h * .72}" width="${w}" height="${h * .28}" fill="#2f8f4e"/>
+    <path d="M${w * .5} ${h * .12} l${w * .07} ${h * .16} l${h * .17} ${h * .02} l-${h * .13} ${h * .11} l${h * .05} ${h * .17} l-${h * .16} -${h * .09} l-${h * .16} ${h * .09} l${h * .05} -${h * .17} l-${h * .13} -${h * .11} l${h * .17} -${h * .02} Z" fill="#ffd23f" stroke="#a8740c" stroke-width="1.5" stroke-linejoin="round"/>
+    <g fill="#fff">${[[.12, .18], [.26, .4], [.84, .2], [.74, .48], [.92, .58], [.08, .56]].map(([x, y]) => `<rect x="${w * x}" y="${h * y}" width="2.5" height="2.5"/>`).join("")}</g>`,
   circuit: (w, h) => `<defs><linearGradient id="cg${uid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7a1f8f"/><stop offset="1" stop-color="#e2563a"/></linearGradient></defs>
     <rect width="${w}" height="${h}" fill="url(#cg${uid})"/><g stroke="#ffd7a8" stroke-width="2" fill="none" opacity=".8">
     <path d="M0 ${h * .3} H ${w * .3} L ${w * .42} ${h * .45} H ${w}"/><path d="M${w * .2} ${h} V ${h * .7} L ${w * .32} ${h * .6} H ${w * .7} L ${w * .8} ${h * .7} V ${h}"/><path d="M${w * .62} 0 V ${h * .2} L ${w * .72} ${h * .3}"/></g>
@@ -254,13 +262,21 @@ function snesCart(g) { // the wide cartridge with notched shoulders and side gri
     <rect x="28" y="28" width="114" height="98" rx="5" fill="#7a7773"/>${grips(9)}${grips(151)}
     ${labelSvg(g, 102, 86, 34, 34)}</svg>`;
 }
-const cartSvg = g => g.sys === "nes" ? nesCart(g) : snesCart(g);
+function n64Cart(g) { // the grey cartridge with a rounded top and a tall label, ridged shoulders
+  const ridges = side => Array.from({ length: 8 }, (_, i) => `<rect x="${side}" y="${40 + i * 9}" width="9" height="3" rx="1.5" fill="#55524f"/>`).join("");
+  return `<svg class="n64" viewBox="0 0 150 150" role="img" aria-label="${esc(g.title)} cartridge">
+    <path d="M10 22 Q10 4 30 4 H120 Q140 4 140 22 V140 a6 6 0 0 1 -6 6 H16 a6 6 0 0 1 -6 -6 Z" fill="#8f8c88" stroke="#55524f" stroke-width="2"/>
+    <rect x="26" y="12" width="98" height="6" rx="3" fill="#7a7773"/>${ridges(14)}${ridges(127)}
+    <rect x="30" y="26" width="90" height="110" rx="4" fill="#7a7773"/>
+    ${labelSvg(g, 80, 100, 35, 31)}</svg>`;
+}
+const cartSvg = g => g.sys === "nes" ? nesCart(g) : g.sys === "n64" ? n64Cart(g) : snesCart(g);
 
 for (const g of GAMES) {
   const a = document.createElement("a"); a.className = "card"; a.href = EDITOR[g.sys]; a.id = "card-" + g.id;
-  a.innerHTML = `<div class="art">${cartSvg(g)}</div><h4>${esc(g.title)}<span class="chip">${g.sys === "nes" ? "NES" : "SNES"}</span></h4>
+  a.innerHTML = `<div class="art">${cartSvg(g)}</div><h4>${esc(g.title)}<span class="chip">${g.sys.toUpperCase()}</span></h4>
     <p class="can">${esc(g.can)}</p><p class="rom">${esc(g.rom)} · CRC32 ${hex8(g.crc)}</p>`;
-  $(g.sys === "nes" ? "#nesCarts" : "#snesCarts").append(a);
+  $(`#${g.sys}Carts`).append(a);
 }
 $("#ghost").innerHTML = nesCart({ title: " ", art: "blank" });
 
@@ -289,6 +305,10 @@ function renderMine() {
     keep.push(saveCard(sg, "KEEP GOING", sn.name || sg.title, `${sg.title} · ${edits} change${edits === 1 ? "" : "s"}${romKept ? "" : " · needs the cartridge"}`,
       () => romKept ? (location.href = EDITOR.snes) : askFor(sg, sn.name || sg.title)));
   }
+  const n6 = read("rom-studio-n64-v1"), n6g = n6 && GAMES.find(g => g.sys === "n64" && g.id === n6.game);
+  if (n6g && n(n6.colors)) { // the N64 editor keeps its ROM in IndexedDB, so it usually opens straight away
+    keep.push(saveCard(n6g, "KEEP GOING", n6.name || n6g.title, `${n6g.title} · ${n(n6.colors)} colour${n(n6.colors) === 1 ? "" : "s"} changed`, () => (location.href = EDITOR.n64)));
+  }
   for (const x of (read("rom-studio-snapshots") || []).slice(0, 6)) {
     const g = GAMES.find(q => q.sys === "nes" && (q.profile || q.rom) === x.game); if (!g) continue;
     snaps.push(saveCard(g, "SNAPSHOT", x.name, `${g.title} · ${when(x.when)}`, () => askFor(g, x.name, x.id)));
@@ -306,13 +326,26 @@ async function readRom(file) {
   if (bytes[0] === 0x50 && bytes[1] === 0x4B) { // .zip: the ROM inside it
     const z = await unzip(bytes.buffer);
     if (z["config.json"]) return { project: true };
-    const pick = Object.keys(z).find(n => /\.(nes|sfc|smc|swc|fig)$/i.test(n)) || Object.keys(z).sort((a, b) => z[b].length - z[a].length)[0];
+    const pick = Object.keys(z).find(n => /\.(nes|sfc|smc|swc|fig|z64|v64|n64)$/i.test(n)) || Object.keys(z).sort((a, b) => z[b].length - z[a].length)[0];
     if (!pick) throw new Error("that .zip is empty");
     bytes = z[pick]; name = pick.split("/").pop();
   }
   return { bytes, name };
 }
+const N64_ORDERS = { "80371240": "z64", "37804012": "v64", "40123780": "n64" };
+function n64Body(bytes) { // N64 dumps come in three byte orders; fingerprints are of the console's own (.z64)
+  const o = N64_ORDERS[Array.from(bytes.subarray(0, 4), x => x.toString(16).padStart(2, "0")).join("")];
+  if (!o || o === "z64") return o ? bytes : null;
+  const r = bytes.slice();
+  for (let i = 0; i + 3 < r.length; i += 4) {
+    if (o === "v64") { r[i] = bytes[i + 1]; r[i + 1] = bytes[i]; r[i + 2] = bytes[i + 3]; r[i + 3] = bytes[i + 2]; }
+    else { r[i] = bytes[i + 3]; r[i + 1] = bytes[i + 2]; r[i + 2] = bytes[i + 1]; r[i + 3] = bytes[i]; }
+  }
+  return r;
+}
 function identify(bytes) {
+  const z = bytes.length >= 0x100000 && n64Body(bytes);
+  if (z) { const crc = crc32(z); return { sys: "n64", crc, game: GAMES.find(g => g.crc === crc && g.sys === "n64") }; }
   const nes = bytes.length > 16 && bytes[0] === 0x4E && bytes[1] === 0x45 && bytes[2] === 0x53 && bytes[3] === 0x1A;
   const body = nes ? bytes.subarray(16) : bytes.length % 1024 === 512 ? bytes.subarray(512) : bytes; // iNES / copier header
   const crc = crc32(body), sys = nes ? "nes" : bytes.length >= 0x40000 && body.length % 0x8000 === 0 ? "snes" : null;
@@ -327,7 +360,7 @@ async function insert(file) {
   if (got.project) { say("That's a ROM Studio project. Open the game's editor first, then use Open project… there."); return; }
   const { sys, crc, game } = identify(got.bytes);
   if (!game) {
-    const what = sys === "nes" ? "an NES ROM, but not one of the versions on the shelf" : sys === "snes" ? "a SNES ROM, but not one of the versions on the shelf" : "not an NES or SNES ROM";
+    const what = sys ? `${sys === "snes" ? "a SNES" : sys === "nes" ? "an NES" : "an N64"} ROM, but not one of the versions on the shelf` : "not an NES, SNES or N64 ROM";
     say(`"${got.name}" is ${what}. (${got.bytes.length.toLocaleString()} bytes, CRC32 ${hex8(crc)}.) Compare it with the fingerprints below.`);
     return;
   }

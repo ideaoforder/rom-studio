@@ -1,0 +1,114 @@
+"""Super Mario 64 (USA), the N64 page. Needs SM64_ROM=/path/to/Super Mario 64 (USA).z64 (.v64/.n64 work too).
+Optional boot check: mupen64plus (ui-console + rice video plugin) and xvfb-run on PATH (apt install mupen64plus-ui-console
+mupen64plus-video-rice mupen64plus-rsp-hle xvfb).
+1. The page opens the ROM in all three byte orders; the colour slots read back the decomp's defaults.
+2. A preset + a hand-picked colour -> download -> Ruby build is byte-identical -> the IPS rebuilds the same ROM.
+3. Reopening the downloaded project and downloading again gives the same ROM; an untouched build is the original.
+4. Both builds boot; in the attract demo, the pixels that differ are red/blue in the original and green in the edit."""
+import os, sys, json, zipfile, subprocess, shutil, hashlib
+from playwright.sync_api import sync_playwright
+DEV = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.dirname(DEV); T = f"{DEV}/sm64_test"
+ROM = os.environ.get("SM64_ROM") or sys.exit("Set SM64_ROM")
+shutil.rmtree(T, ignore_errors=True); os.makedirs(T)
+res, errors = [], []
+def check(name, ok, info=""): res.append(bool(ok)); print("PASS" if ok else "FAIL", name, info)
+
+raw = open(ROM, "rb").read()
+order = raw[:4].hex()
+z64 = raw if order == "80371240" else bytes(b for i in range(0, len(raw), 2) for b in (raw[i + 1], raw[i])) if order == "37804012" else b"".join(raw[i:i + 4][::-1] for i in range(0, len(raw), 4))
+open(f"{T}/clean.z64", "wb").write(z64)
+v64 = bytes(b for i in range(0, len(z64), 2) for b in (z64[i + 1], z64[i])); open(f"{T}/clean.v64", "wb").write(v64)
+n64 = b"".join(z64[i:i + 4][::-1] for i in range(0, len(z64), 4)); open(f"{T}/clean.n64", "wb").write(n64)
+
+def crc6102(rom):  # independent of the page and the Ruby tool
+    M = 0xFFFFFFFF; t1 = t2 = t3 = t4 = t5 = t6 = 0xF8CA4DDC
+    for i in range(0x1000, 0x101000, 4):
+        d = int.from_bytes(rom[i:i + 4], "big")
+        if (t6 + d) & M < t6: t4 = (t4 + 1) & M
+        t6 = (t6 + d) & M; t3 ^= d; s = d & 31; r = ((d << s) | (d >> (32 - s))) & M
+        t5 = (t5 + r) & M; t2 = t2 ^ r if t2 > d else t2 ^ t6 ^ d; t1 = (t1 + (t5 ^ d)) & M
+    return ((t6 ^ t4 ^ t3) & M).to_bytes(4, "big") + ((t5 ^ t2 ^ t1) & M).to_bytes(4, "big")
+check("independent boot checksum matches the clean ROM's header", crc6102(z64) == z64[0x10:0x18])
+
+def apply_ips(src, patch):  # with RLE records
+    out = bytearray(src); assert patch[:5] == b"PATCH"; i = 5
+    while patch[i:i + 3] != b"EOF":
+        off = int.from_bytes(patch[i:i + 3], "big"); n = int.from_bytes(patch[i + 3:i + 5], "big"); i += 5
+        if n == 0: n = int.from_bytes(patch[i:i + 2], "big"); data = patch[i + 2:i + 3] * n; i += 3
+        else: data = patch[i:i + n]; i += n
+        if off + n > len(out): out.extend(b"\0" * (off + n - len(out)))
+        out[off:off + n] = data
+    return bytes(out)
+
+def download(pg, tag):
+    with pg.expect_download() as d: pg.click("#btnSave"); pg.click("#dlGo")
+    z = f"{T}/{tag}.zip"; d.value.save_as(z); x = f"{T}/{tag}"; zipfile.ZipFile(z).extractall(x)
+    cfg = json.load(open(f"{x}/config.json")); js = open(f"{x}/{cfg['output']}", "rb").read()
+    r = subprocess.run(["ruby", f"{REPO}/tools/n64_build.rb", "build", f"{x}/config.json"], capture_output=True, text=True)
+    return z, x, cfg, js, open(f"{x}/{cfg['output']}", "rb").read(), r
+
+with sync_playwright() as p:
+    b = p.chromium.launch(); ctx = b.new_context(accept_downloads=True, viewport={"width": 1200, "height": 900}); ctx.route("https://fonts.**/**", lambda r: r.abort())
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.goto(f"file://{REPO}/n64/index.html"); pg.wait_for_timeout(300)
+    pg.evaluate("new Promise(ok => { localStorage.clear(); const r = indexedDB.deleteDatabase('rom-studio-n64-v1'); r.onsuccess = r.onerror = r.onblocked = ok; })")
+    pg.reload(); pg.wait_for_timeout(400)
+    for f in ("clean.v64", "clean.n64", "clean.z64"):
+        pg.set_input_files("#fRom", f"{T}/{f}"); pg.wait_for_timeout(1200)
+        check(f"opens {f}", "Super Mario 64" in pg.text_content("#romChip") and pg.evaluate("S.rom.length") == 0x800000)
+    slots = pg.evaluate("Object.fromEntries(S.P.colors.map(c => [c.id, orig(c)]))")
+    want = {"overalls": ("0000FF", "00007F"), "cap": ("FF0000", "7F0000"), "gloves": ("FFFFFF", "7F7F7F"), "shoes": ("721C0E", "390E07"), "skin": ("FEC179", "7F603C"), "hair": ("730600", "390300")}
+    check("colour slots = the decomp's Lights1 values", all(slots[k] == {"main": m, "shade": s} for k, (m, s) in want.items()), slots)
+
+    # 2. preset, then a colour picked by hand with its own shadow
+    pg.get_by_role("button", name="Green (Luigi)").click()
+    pg.check("#ownShades")
+    pg.locator(".slot").nth(3).locator("input[type=color]").nth(1).evaluate("(e) => { e.value = '#102030'; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }")
+    state = pg.evaluate("S.colors")
+    check("preset + hand-picked shadow in the state", state.get("cap", {}).get("main") == "00A000" and state.get("shoes", {}).get("shade") == "102030", state)
+    pg.click("#btnUndo"); check("Undo takes the hand pick back", "shoes" not in pg.evaluate("S.colors")); pg.click("#btnRedo")
+    z, x, cfg, js, rb, r = download(pg, "edit")
+    check("Ruby build == browser build", r.returncode == 0 and js == rb, r.stderr[-300:])
+    check("built ROM grew to 16 MB with a valid boot checksum", len(js) == 0x1000000 and js[0x10:0x18] == crc6102(js), js[0x10:0x18].hex())
+    ips = [n for n in zipfile.ZipFile(z).namelist() if n.endswith(".ips")][0]
+    check("the IPS rebuilds the same ROM", apply_ips(z64, zipfile.ZipFile(z).read(ips)) == js, f"{len(zipfile.ZipFile(z).read(ips))} byte patch")
+    seg = js[0x800000:0x800000 + 0x90]
+    check("segment 4 copied raw with the new colours", seg[0x18:0x1B] == bytes.fromhex("005000") and seg[0x20:0x23] == bytes.fromhex("00A000") and seg[0x48 + 8:0x48 + 11] == bytes.fromhex("721C0E") and seg[0x48:0x4B] == bytes.fromhex("102030"))
+    check("load command now LOAD_RAW", js[0x2ABCA0:0x2ABCAC].hex() == "170c00040080000000835378", js[0x2ABCA0:0x2ABCAC].hex())
+    # the Ruby tool's own colour dump of the original
+    rc = subprocess.run(["ruby", f"{REPO}/tools/n64_build.rb", "colors", f"{T}/clean.n64", f"{x}/profile.json"], capture_output=True, text=True)
+    check("Ruby `colors` reads the same slots (from a .n64 dump)", rc.returncode == 0 and json.loads(rc.stdout)["colors"] == slots, rc.stderr[-200:])
+
+    # 3. reopen the project, download again
+    pg.reload(); pg.wait_for_timeout(1500)
+    check("reload reopens the kept ROM and colours", pg.evaluate("S.rom && S.rom.length") == 0x800000 and pg.evaluate("S.colors") == state)
+    pg.click("#btnStart"); pg.set_input_files("#fProj", z); pg.wait_for_timeout(2000)
+    check("project reopens with its colours", pg.evaluate("S.colors") == state)
+    _, _, _, js2, _, _ = download(pg, "again")
+    check("re-download gives the same ROM", js2 == js)
+    pg.click("#btnStart"); pg.wait_for_timeout(200)
+    _, _, _, js3, rb3, r3 = download(pg, "untouched")
+    check("untouched build is the original ROM (JS and Ruby)", js3 == z64 and rb3 == z64, r3.stderr[-200:])
+    b.close()
+check("no page errors", not errors, errors[:3])
+
+# 4. boot both builds and compare the attract demo
+mupen = shutil.which("mupen64plus") or (os.path.exists("/usr/games/mupen64plus") and "/usr/games/mupen64plus")
+if mupen and shutil.which("xvfb-run"):
+    from PIL import Image, ImageChops
+    def shot(rom, tag):
+        d = f"{T}/shots_{tag}"; os.makedirs(d, exist_ok=True); os.makedirs(f"{T}/m64home", exist_ok=True); env = {**os.environ, "HOME": f"{T}/m64home"}
+        subprocess.run(["timeout", "240", "xvfb-run", "-a", "-s", "-screen 0 640x480x24", mupen, "--noosd", "--nospeedlimit", "--windowed", "--resolution", "640x480",
+                        "--gfx", "mupen64plus-video-rice", "--audio", "dummy", "--input", "dummy", "--testshots", "1200", "--sshotdir", d, rom], env=env, capture_output=True)
+        fs = sorted(os.listdir(d)); return Image.open(f"{d}/{fs[-1]}").convert("RGB") if fs else None
+    a, e = shot(f"{T}/clean.z64", "orig"), shot(f"{x}/{cfg['output']}", "edit")
+    ok = a is not None and e is not None
+    if ok:
+        mask = ImageChops.difference(a, e).convert("L").point(lambda v: 255 if v > 40 else 0)
+        n = sum(1 for v in mask.getdata() if v)
+        mean = lambda im: [sum(c) / max(n, 1) for c in zip(*[px for px, m in zip(im.getdata(), mask.getdata()) if m])] if n else [0, 0, 0]
+        ma, me = mean(a), mean(e)
+        check("both builds boot to the demo; changed pixels go from red/blue to green", n > 50 and me[1] > me[0] and ma[0] + ma[2] > 2 * ma[1], (n, [round(v) for v in ma], [round(v) for v in me]))
+    else: check("both builds boot to the demo", False, "no screenshots")
+else: print("SKIP boot check (no mupen64plus / xvfb-run)")
+print(f"{sum(res)}/{len(res)} passed"); sys.exit(0 if all(res) else 1)

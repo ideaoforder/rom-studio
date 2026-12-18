@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ROM Studio N64">
+<title>ROM Studio N64</title>
+<link rel="icon" href="../favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=JetBrains+Mono:wght@400;600&family=Silkscreen&display=swap">
+<link rel="stylesheet" href="../snes/style.css">
+<style>
+/* N64 page: the SNES workbench look, with colour slots instead of a tile painter */
+.n64 { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); align-items: start; }
+@media (max-width: 900px) { .n64 { grid-template-columns: minmax(0, 1fr); } }
+#slots { display: flex; flex-direction: column; }
+.slot { display: grid; grid-template-columns: minmax(120px, 1fr) auto auto 9ch auto; gap: 10px; align-items: center; padding: 10px 4px; border-bottom: 1px solid var(--line); }
+.slot:last-child { border-bottom: 0; }
+.slot .name { font-weight: 700; }
+.slot.edited .name::after { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 8px; vertical-align: 2px; }
+.slot output { font-family: var(--f-mono); font-size: 12px; color: var(--muted); }
+.pick { display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; }
+.pick small { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.pick input[type=color] { width: 56px; height: 40px; border: 1px solid var(--line); border-radius: var(--r); background: transparent; padding: 2px; cursor: pointer; }
+.pick input[type=color]:disabled { width: 34px; height: 24px; opacity: .7; cursor: default; }
+@media (max-width: 560px) { .slot { grid-template-columns: 1fr auto auto; } .slot output, .slot .btn { display: none; } }
+#presets .btn { display: inline-flex; align-items: center; gap: 6px; }
+.dots { display: inline-flex; } .dots i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
+.dots i + i { margin-left: -4px; }
+#strip { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px 16px; padding: 18px 12px; }
+.ball { width: 100%; aspect-ratio: 1; border-radius: 50%; position: relative; box-shadow: 0 6px 10px -6px rgba(0,0,0,.6); }
+.ball span { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 4px; font-size: 10px; color: #cfc9be; white-space: nowrap; }
+.well.strip { display: block; min-height: 0; padding-bottom: 26px; }
+.own { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="bar">
+    <div class="brand"><span class="led"></span><h1>ROM Studio</h1><small>N64</small></div>
+    <span class="chip" id="romChip">No ROM yet</span>
+    <div class="actions">
+      <button class="btn" id="btnRom" type="button">Open ROM…</button>
+      <button class="btn" id="btnProj" type="button">Open project…</button>
+      <button class="btn" id="btnUndo" type="button" title="Undo (Ctrl+Z)" disabled>Undo</button>
+      <button class="btn" id="btnRedo" type="button" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
+      <button class="btn" id="btnStart" type="button" title="Clear every edit for this game (Undo brings it back)" disabled>Start over</button>
+      <button class="btn primary" id="btnSave" type="button" disabled>Download</button>
+      <a class="btn" href="../index.html" title="Every supported game, and the cartridge slot">All games</a>
+    </div>
+    <input type="file" id="fRom" hidden>
+    <input type="file" id="fProj" hidden>
+  </header>
+
+  <section id="welcome" class="panel">
+    <div class="empty">
+      <p><strong>Open your N64 ROM to start.</strong> Nothing from the games is in ROM Studio, so you bring the ROM.</p>
+      <p id="gamesList"></p>
+      <p id="romMsg" class="warnbox" hidden></p>
+    </div>
+  </section>
+
+  <section class="n64" id="viewArt" hidden>
+    <main class="panel">
+      <div class="ph"><h2>Mario's colours</h2><span class="hint">3D games shade with two colours per part: the colour, and its shadow</span></div>
+      <div class="presets" id="presets"></div>
+      <div id="slots"></div>
+      <label class="own"><input type="checkbox" id="ownShades"> Pick the shadow colours myself (otherwise each shadow is the colour at half brightness, like the game's own)</label>
+    </main>
+    <aside class="panel">
+      <div class="ph"><h2>Preview</h2></div>
+      <div class="well strip"><div id="strip"></div></div>
+      <p class="hint">Download and play to see it on Mario. These change Mario in every level. The spinning head on the title screen and the letter on the cap are separate, so they keep their colours for now.</p>
+    </aside>
+  </section>
+</div>
+
+<dialog id="dlDlg">
+  <form method="dialog">
+    <h2 style="margin-top:0">Download</h2>
+    <label class="label" for="dlName">Name</label>
+    <input type="text" id="dlName" autocomplete="off">
+    <p class="hint" id="dlFiles"></p>
+    <p style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:0">
+      <button class="btn" value="cancel">Cancel</button>
+      <button class="btn primary" value="ok" id="dlGo">Download</button>
+    </p>
+  </form>
+</dialog>
+<div class="toast" id="toast" hidden></div>
+
+<!-- shared helpers, the N64 format layer, then one file per supported game, then the app -->
+<script src="../lib/files.js"></script>
+<script src="../lib/handoff.js"></script>
+<script src="lib/rom.js"></script>
+<script>window.N64_PROFILES = [];</script>
+<script src="profiles/sm64.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

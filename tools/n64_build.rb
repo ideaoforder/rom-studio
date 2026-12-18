@@ -1,0 +1,146 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# ROM Studio (N64): rebuild a hack from a downloaded project, byte for byte what the browser builds.
+#
+#   ruby tools/n64_build.rb build  path/to/config.json   # reads profile.json + original.z64 next to it
+#   ruby tools/n64_build.rb colors rom.z64 profile.json  # the ROM's colour slots as JSON (a starting config "state")
+#
+# Stdlib only. Mirrors n64/lib/rom.js. Accepts .z64, .v64 and .n64 dumps; always writes .z64 (big-endian).
+require "json"
+
+module N64Studio
+  ORDERS = { "80371240" => "z64", "37804012" => "v64", "40123780" => "n64" }.freeze
+  module_function
+
+  def normalize(bytes)
+    case ORDERS[bytes[0, 4].unpack1("H*")]
+    when "z64" then bytes.b
+    when "v64" then bytes.unpack("v*").pack("n*")
+    when "n64" then bytes.unpack("V*").pack("N*")
+    else raise "not an N64 ROM (.z64, .v64 or .n64)"
+    end
+  end
+
+  def matches?(p, rom)
+    rom.bytesize == p["rom"]["size"] && (p["rom"]["check"] || []).all? { |off, h| rom[off, h.length / 2] == [h].pack("H*") }
+  end
+
+  def mio0(r, at)
+    raise format("no MIO0 data at 0x%x", at) unless r[at, 4] == "MIO0"
+
+    size, comp, raw = r[at + 4, 12].unpack("N3")
+    comp += at
+    raw += at
+    bits = at + 16
+    out = "\0".b * size
+    n = 0
+    word = 0
+    left = 0
+    while n < size
+      if left.zero?
+        word = r[bits, 4].unpack1("N")
+        bits += 4
+        left = 32
+      end
+      left -= 1
+      if word[left] == 1
+        out.setbyte(n, r.getbyte(raw))
+        n += 1
+        raw += 1
+      else
+        v = r[comp, 2].unpack1("n")
+        comp += 2
+        from = n - (v & 0xFFF) - 1
+        ((v >> 12) + 3).times do |k|
+          break if n >= size
+
+          out.setbyte(n, out.getbyte(from + k))
+          n += 1
+        end
+      end
+    end
+    out
+  end
+
+  # CIC-6102 boot checksum over 0x1000...0x101000
+  def crc(rom)
+    m = 0xFFFFFFFF
+    t1 = t2 = t3 = t4 = t5 = t6 = 0xF8CA4DDC
+    rom[0x1000, 0x100000].unpack("N*").each do |d|
+      t4 = (t4 + 1) & m if ((t6 + d) & m) < t6
+      t6 = (t6 + d) & m
+      t3 ^= d
+      s = d & 31
+      r = s.zero? ? d : ((d << s) | (d >> (32 - s))) & m
+      t5 = (t5 + r) & m
+      t2 = t2 > d ? t2 ^ r : t2 ^ t6 ^ d
+      t1 = (t1 + (t5 ^ d)) & m
+    end
+    [(t6 ^ t4 ^ t3) & m, (t5 ^ t2 ^ t1) & m]
+  end
+
+  def segments(p, rom) = p["segments"].to_h { |s| [s["id"], mio0(rom, s["mio0"])] }
+
+  def slot_colors(segs, c)
+    d = segs[c["seg"]]
+    { "main" => d[c["at"] + 8, 3].unpack1("H*").upcase, "shade" => d[c["at"], 3].unpack1("H*").upcase }
+  end
+
+  # Lights1: shade RGB at +0 and +4, main RGB at +8 and +12
+  def write_slot(d, c, v)
+    { "shade" => [0, 4], "main" => [8, 12] }.each do |k, offs|
+      next unless v[k]
+
+      offs.each { |o| d[c["at"] + o, 3] = [v[k]].pack("H*") }
+    end
+  end
+
+  def build(p, rom, state)
+    colors = state["colors"] || {}
+    touched = p["colors"].select { |c| colors[c["id"]] }.map { |c| c["seg"] }.uniq
+    out = rom.b.dup
+    unless touched.empty?
+      segs = segments(p, rom)
+      out << ("\0".b * (p["rom"]["grow_to"] - out.bytesize))
+      p["segments"].each do |s|
+        next unless touched.include?(s["id"])
+
+        d = segs[s["id"]].dup
+        p["colors"].each { |c| write_slot(d, c, colors[c["id"]]) if c["seg"] == s["id"] && colors[c["id"]] }
+        raise "#{s['label']} doesn't fit in the grown ROM." if s["to"] + d.bytesize > out.bytesize
+
+        out[s["to"], d.bytesize] = d
+        out[s["load"], 12] = [0x17, 0x0C, 0x00, s["seg"], s["to"], s["to"] + d.bytesize].pack("C4N2")
+      end
+    end
+    out[0x10, 8] = crc(out).pack("N2")
+    out
+  end
+end
+
+if $PROGRAM_NAME == __FILE__
+  cmd, *args = ARGV
+  case cmd
+  when "build"
+    cfg_path = args[0] or abort "usage: n64_build.rb build config.json"
+    dir = File.dirname(cfg_path)
+    cfg = JSON.parse(File.read(cfg_path))
+    profile = JSON.parse(File.read(File.join(dir, cfg["profile"] || "profile.json")))
+    rom = N64Studio.normalize(File.binread(File.join(dir, cfg["original"])))
+    abort "#{cfg['original']} isn't the ROM this profile is for" unless N64Studio.matches?(profile, rom)
+    out = N64Studio.build(profile, rom, cfg["state"] || {})
+    File.binwrite(File.join(dir, cfg["output"]), out)
+    puts "wrote #{File.join(dir, cfg['output'])} (#{out.bytesize} bytes)"
+  when "colors"
+    rom_path, profile_path = args
+    abort "usage: n64_build.rb colors rom.z64 profile.json" unless profile_path
+    profile = JSON.parse(File.read(profile_path))
+    rom = N64Studio.normalize(File.binread(rom_path))
+    abort "that ROM isn't the one this profile is for" unless N64Studio.matches?(profile, rom)
+    segs = N64Studio.segments(profile, rom)
+    puts JSON.pretty_generate({ "colors" => profile["colors"].to_h { |c| [c["id"], N64Studio.slot_colors(segs, c)] } })
+  else
+    abort "usage: n64_build.rb build config.json | colors rom.z64 profile.json"
+  end
+end

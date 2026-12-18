@@ -21,6 +21,10 @@ lib/files.js            zip/unzip, IPS, CRC32, PNG (shared)
 lib/mechanics.js        mechanics knobs -> byte patches (shared)
 tools/smb_patcher.rb    NES command-line build (byte-identical to the NES page)
 tools/snes_build.rb     SNES command-line build (byte-identical to the SNES page)
+n64/index.html, app.js  N64 editor (colour slots + presets)
+n64/lib/rom.js          N64 formats: byte order (.z64/.v64/.n64), MIO0, CIC-6102 boot checksum, build
+n64/profiles/<game>.js  one file per N64 game: window.N64_PROFILES.push({...})
+tools/n64_build.rb      N64 command-line build (byte-identical to the N64 page)
 dev/gen_<game>/         a generator per game: reads your ROM (+ emulator captures), writes the profile
 dev/snes/               SNES dev helpers: emu.py (stable-retro), lz2.py, clz.py, tiles.py, render.py
 dev/test_<game>*.py     checks (dev/run_all.sh runs them for every ROM you've set)
@@ -64,6 +68,26 @@ window.SNES_PROFILES.push({
 4. Write the profile from the mapped parts.
 
 Because frames come from what the game actually drew, they're right by construction, and the test proves the round trip.
+
+## N64 profiles (`n64-profile/1`)
+
+```js
+window.N64_PROFILES.push({
+  format: "n64-profile/1", id: "sm64", game: "Super Mario 64 (USA)",
+  rom: { size: 0x800000, grow_to: 0x1000000,                      // edited builds grow to this size
+         check: [[0x10, "635A2BFF8B022326"], ...] },               // [offset, hex] runs in the big-endian (.z64) ROM
+  segments: [{ id: "mario", label: "Mario's model",
+               mio0: 0x114750,                                    // the MIO0-compressed data
+               seg: 4, load: 0x2ABCA0,                            // segment number, and the 12-byte level script command that loads it
+               to: 0x800000 }],                                   // where the edited copy goes, uncompressed
+  colors: [{ id: "cap", label: "Cap & shirt", seg: "mario", at: 0x18 }],   // a Lights1 struct in the unpacked segment
+  presets: { "Green (Luigi)": { cap: "00A000" } },               // main colours; shadows are half of each
+});
+```
+
+- **Colours are Lights1 structs.** 3D models are shaded, not palette-indexed: each part has an ambient ("shadow") colour and a light ("main") colour, each stored twice (`at`+0/+4 and `at`+8/+12).
+- **Building never recompresses.** An edited segment is unpacked, patched and stored raw at `to`; its `LOAD_MIO0` command (`0x18`) becomes `LOAD_RAW` (`0x17`) with the new start and end. The boot checksum (CIC-6102, over 0x1000–0x101000) is recomputed. With no edits the build is the original ROM.
+- **Find offsets in the decompilation.** Where a game has one (n64decomp, zeldaret), its asset sources say what each struct is, and its build proves the offsets. Link it from the profile; don't copy from it.
 
 ## NES profiles (`nes-sprite-profile/1`)
 

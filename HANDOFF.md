@@ -242,6 +242,18 @@ The SNES editor is its own page (`snes/`), so the NES page didn't change except 
   - Weapon colours: the menu cursor isn't `$30` or `$0BC7`.
   - Weapon energy.
 
+## N64: Super Mario 64 (USA)
+
+`n64/` (page) + `n64/lib/rom.js` + `n64/profiles/sm64.js`, Ruby `tools/n64_build.rb`, checked by `dev/test_sm64.py` (`SM64_ROM`). Added 2026-12-18 for colour swaps ("make Mario look like Luigi").
+
+- **Byte order.** Dumps come as `.z64` (big-endian, `80 37 12 40`), `.v64` (16-bit swapped) or `.n64` (32-bit reversed). Everything is normalized to `.z64`, fingerprints included (CRC32 `3CE60709`), and downloads are `.z64`.
+- **Mario's colours** are the six `gdSPDefLights1` groups at the start of segment 4 (decomp `actors/mario/model.inc.c`): overalls 0x00, cap & shirt 0x18, gloves 0x30, shoes 0x48, skin 0x60, hair 0x78. Each is ambient RGB ×2 then light RGB ×2 (+ direction). The game's shadows are exactly half the main colour, so the page derives them unless "Pick the shadow colours myself" is on.
+- **Segment 4** is MIO0 at 0x114750 (0x35378 bytes unpacked), loaded by `18 0C 00 04 00114750 001279B0` at 0x2ABCA0. An edited build writes it raw at 0x800000, makes that command `17 0C 00 04 00800000 00835378` (LOAD_RAW), and pads the ROM to 16 MB (the same move sm64extend makes for every segment). The boot checksum only covers 0x1000–0x101000, so it doesn't change, but it's recomputed anyway.
+- **IPS** for a grown ROM writes the padding as RLE records (`lib/files.js`); same-size ROMs (NES/SNES) give the same patches as before.
+- **The ROM is kept in IndexedDB** (`rom-studio-n64-v1`), since 8 MB doesn't fit in localStorage. Colours autosave in localStorage under the same key.
+- **Verified:** JS == Ruby, IPS rebuilds the output, reopen round trip, untouched build == original, all three byte orders open; both ROMs boot in mupen64plus (rice), and in the attract demo the pixels that differ are red/blue in the original and green in the edit.
+- **Not yet:** the title screen's head (Goddard, its own data), the cap emblem and other textures (face, buttons), a 3D preview of Mario from the ROM, other characters/objects, other N64 games.
+
 ## ROM facts (SMB World, NROM)
 
 16-byte header, PRG at 0x10, CHR at 0x8010 (sprites) / 0x9010 (BG). File offset = addr − 0x8000 + 0x10. Labels from the Xkeeper0 smb1 disassembly. Key ones: `Palette0_MTiles` $8B10, `Palette3Data` $89D1, `ColorRotatePalette` $89C3, `BackgroundColors` $85CF, `PowerUpGfxTable` $E6BE, SoundEngine $F2D0.

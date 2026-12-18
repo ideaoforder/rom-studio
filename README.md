@@ -36,7 +36,15 @@ Open one of these with **Open ROM…** and ROM Studio switches to that game (the
 
 A copier header (512 extra bytes) is removed automatically. `ruby tools/snes_build.rb build config.json` rebuilds a SNES project zip byte for byte.
 
-Want to add a game (NES or SNES)? See [CONTRIBUTING.md](CONTRIBUTING.md).
+**Nintendo 64** (the [N64 page](n64/)):
+
+| Game | ROM | Size | CRC32 (.z64) | What you can edit |
+|---|---|---|---|---|
+| Super Mario 64 | Super Mario 64 (USA) | 8,388,608 | `3CE60709` | Mario's colours (cap & shirt, overalls, gloves, shoes, skin, hair), with presets |
+
+`.z64`, `.v64` and `.n64` dumps all open; downloads are `.z64`. `ruby tools/n64_build.rb build config.json` rebuilds an N64 project zip byte for byte.
+
+Want to add a game (NES, SNES or N64)? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Another revision or region of the same game has its code in different places, so it won't open until it has its own profile (for example the first release of SMB2, Rev 0).
 
