@@ -145,6 +145,7 @@ async function openProject(file) {
     if (/\.json$/i.test(file.name)) {
       const o = JSON.parse(new TextDecoder().decode(buf));
       if (!S.rom) { toast("Open the ROM first, then the backup."); return; }
+      if (isPalette(o)) return openPalettes([file]);
       checkpoint(); S.colors = o.state?.colors || o.colors || {}; S.textures = o.state?.textures || o.textures || {}; S.tints = o.state?.tints || o.tints || {}; changed(); return;
     }
     const z = await unzip(buf), cfg = JSON.parse(new TextDecoder().decode(z["config.json"]));
@@ -196,10 +197,72 @@ function render() {
 }
 function renderPresets() {
   const box = $("#presets"); box.replaceChildren(el("span", { class: "label" }, "Try"));
-  for (const [name, mains] of Object.entries(S.P.presets || {})) {
-    const dots = el("span", { class: "dots" }, ...S.P.colors.slice(0, 2).map(c => el("i", { style: `background:${toCss(mains[c.id] || orig(c).main)}` })));
-    box.append(el("button", { type: "button", class: "btn", onclick: () => applyPreset(name, mains) }, dots, name));
+  const dots = main => el("span", { class: "dots" }, ...S.P.colors.slice(0, 2).map(c => el("i", { style: `background:${toCss(main(c))}` })));
+  for (const [name, mains] of Object.entries(S.P.presets || {}))
+    box.append(el("button", { type: "button", class: "btn", onclick: () => applyPreset(name, mains) }, dots(c => mains[c.id] || orig(c).main), name));
+  // your saved palettes, after the game's
+  for (const p of myPalettes()) {
+    box.append(el("span", { class: "mine" },
+      el("button", { type: "button", class: "btn", title: `Saved ${new Date(p.at).toLocaleDateString()}`, onclick: () => applyPalette(p) }, dots(c => (p.colors[c.id] || orig(c)).main), p.name),
+      el("button", { type: "button", class: "btn x", title: `Download "${p.name}"`, "aria-label": `Download ${p.name}`, onclick: () => downloadPalette(p) }, "⬇"),
+      el("button", { type: "button", class: "btn x", title: `Forget "${p.name}"`, "aria-label": `Delete ${p.name}`, onclick: () => deletePalette(p) }, "×")));
   }
+}
+
+// ------------------------------------------------------------------ palettes: a look you can save, share and reuse
+// {format, game, name, colors: {slot: {main, shade}} for every slot, tints: {id: "RRGGBB"}}. Pictures aren't included.
+const PALS = "rom-studio-n64-palettes", PAL_FORMAT = "rom-studio-n64-palette/1";
+function allPalettes() { try { return JSON.parse(localStorage.getItem(PALS) || "[]"); } catch (e) { return []; } }
+const myPalettes = () => allPalettes().filter(p => p.game === S.P.id);
+function keepPalettes(list) { try { localStorage.setItem(PALS, JSON.stringify(list)); return true; } catch (e) { toast("This browser won't keep palettes (private mode?). Download it instead."); return false; } }
+function currentPalette(name) {
+  return { format: PAL_FORMAT, game: S.P.id, name, at: new Date().toISOString(),
+    colors: Object.fromEntries(S.P.colors.map(c => [c.id, cur(c)])),
+    tints: Object.fromEntries(tintDefs().filter(td => !td.slot && S.tints[td.id]).map(td => [td.id, S.tints[td.id]])) };
+}
+function savePalette(name) {
+  name = name.trim(); if (!name) return;
+  const list = allPalettes().filter(p => !(p.game === S.P.id && p.name.toLowerCase() === name.toLowerCase()));
+  if (keepPalettes([...list, currentPalette(name)])) { render(); toast(`Saved "${name}". It's in the Try row.`); }
+}
+function deletePalette(p) {
+  if (!confirm(`Forget the palette "${p.name}"? (Your Mario keeps his colours.)`)) return;
+  keepPalettes(allPalettes().filter(q => !(q.game === p.game && q.name === p.name))); render();
+}
+function downloadPalette(p) {
+  const blob = new Blob([JSON.stringify({ ...p, format: PAL_FORMAT }, null, 1)], { type: "application/json" });
+  const a = el("a", { href: URL.createObjectURL(blob), download: `${fileSafe(p.name) || "palette"}.json` }); document.body.append(a); a.click(); a.remove();
+}
+const isPalette = o => o && o.format === PAL_FORMAT;
+function readPalette(o) { // checks it's for this game and keeps only colours this game has
+  if (o.game !== S.P.id) throw new Error(`That palette is for ${o.game}, not ${S.P.game}.`);
+  const hex = /^[0-9A-F]{6}$/i, colors = {}, tints = {};
+  for (const c of S.P.colors) { const v = (o.colors || {})[c.id]; if (v && hex.test(v.main) && hex.test(v.shade)) colors[c.id] = { main: v.main.toUpperCase(), shade: v.shade.toUpperCase() }; }
+  for (const td of tintDefs()) if (!td.slot && hex.test((o.tints || {})[td.id] || "")) tints[td.id] = o.tints[td.id].toUpperCase();
+  return { format: PAL_FORMAT, game: o.game, name: String(o.name || "Palette").slice(0, 40), at: o.at || new Date().toISOString(), colors, tints };
+}
+function applyPalette(p) {
+  checkpoint();
+  withTints(() => { S.colors = {}; for (const c of S.P.colors) if (p.colors[c.id]) setSlot(c, p.colors[c.id]); });
+  for (const td of tintDefs().filter(x => !x.slot)) {
+    const from = S.tints[td.id] || null, to = (p.tints || {})[td.id] || null;
+    if (from !== to) { retint(td, from, to === refHex(td) ? null : to); if (to && to !== refHex(td)) S.tints[td.id] = to; else delete S.tints[td.id]; }
+  }
+  changed(); toast(`${p.name} colours`);
+}
+async function openPalettes(files) {
+  let added = 0, last = null;
+  const list = allPalettes();
+  for (const f of files) {
+    try {
+      const p = readPalette(JSON.parse(await f.text()));
+      const i = list.findIndex(q => q.game === p.game && q.name.toLowerCase() === p.name.toLowerCase());
+      if (i >= 0) list[i] = p; else list.push(p); added++; last = p;
+    } catch (e) { toast(`"${f.name}": ${e instanceof SyntaxError ? "not a palette file" : e.message}`); }
+  }
+  if (!added) return;
+  keepPalettes(list); applyPalette(last);
+  if (added > 1) toast(`Added ${added} palettes to the Try row`);
 }
 function applyPreset(name, mains) {
   checkpoint();
@@ -375,6 +438,11 @@ function init() {
   $("#fProj").onchange = async e => { const f = e.target.files[0]; if (f) await openProject(f); e.target.value = ""; };
   $("#btnUndo").onclick = undo; $("#btnRedo").onclick = redo; $("#btnSave").onclick = download; $("#btnStart").onclick = startOver;
   $("#ownShades").onchange = e => { S.ownShades = e.target.checked; render(); };
+  $("#btnPalSave").onclick = () => { $("#palName").value = ""; $("#palDlg").showModal(); };
+  $("#palDlg").addEventListener("close", () => { if ($("#palDlg").returnValue === "ok") savePalette($("#palName").value); });
+  $("#btnPalDown").onclick = () => downloadPalette(currentPalette(S.name || "my-colours"));
+  $("#btnPalOpen").onclick = () => $("#fPal").click();
+  $("#fPal").onchange = async e => { const fs = [...e.target.files]; if (fs.length && S.P) await openPalettes(fs); e.target.value = ""; };
   $("#dlDlg").addEventListener("close", () => { if ($("#dlDlg").returnValue === "ok") doDownload(); });
   document.addEventListener("keydown", e => {
     if (e.target.matches("input[type=text], textarea, select")) return;
