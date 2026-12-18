@@ -252,7 +252,12 @@ The SNES editor is its own page (`snes/`), so the NES page didn't change except 
 - **IPS** for a grown ROM writes the padding as RLE records (`lib/files.js`); same-size ROMs (NES/SNES) give the same patches as before.
 - **The ROM is kept in IndexedDB** (`rom-studio-n64-v1`), since 8 MB doesn't fit in localStorage. Colours autosave in localStorage under the same key.
 - **Verified:** JS == Ruby, IPS rebuilds the output, reopen round trip, untouched build == original, all three byte orders open; both ROMs boot in mupen64plus (rice), and in the attract demo the pixels that differ are red/blue in the original and green in the edit.
-- **Not yet:** the title screen's head (Goddard, its own data), the cap emblem and other textures (face, buttons), a 3D preview of Mario from the ROM, other characters/objects, other N64 games.
+- **Preview** (`n64/lib/model.js` + `render.js`, profile `preview`): reads Mario from the ROM and draws him with the current colours, ~2 ms a frame, drag to turn.
+  - `model.js` walks the geo layout from `mario_geo_load_body` (0x17002CE0; segment 0x17 is raw at 0x1279B0), taking case 0 of every switch (cap on, eyes open, fists) and only opaque-layer lists (so no wing-cap wings). Animated parts are posed with frame 0 of `MARIO_ANIM_IDLE_HEAD_LEFT` (0xC3) from the animation table at 0x4EC000 (`count`, `srcAddr`, then `offset, size` pairs; each animation's `values`/`index` are offsets from its own start). Matrices follow `mtxf_rotate_xyz_and_translate`, child = local × parent.
+  - It runs the F3D lists like the RSP: vertices are transformed when loaded and stay in the 16-entry buffer, so the `*_shared_dl` lists stretch triangles between the previous part's vertices and their own (the elbows and knees). Lights (`G_MOVEMEM` 0x86 light, 0x88 ambient) also persist, and each vertex remembers which colour slot lit it.
+  - `render.js` is a z-buffered rasterizer: shade = ambient + light × N·L (light fixed in view space), textured triangles blend the RGBA16 texture over the shade by its alpha (`G_CC_BLENDRGBFADEA`): eyes, buttons, sideburns, moustache, cap emblem.
+  - Model: 944 vertices, 752 triangles, 5 textures. The test checks those counts and that the Luigi preset turns the drawn red to green.
+- **Not yet:** the title screen's head (Goddard, its own data), editing textures (cap emblem, eyes, buttons), other poses, other characters/objects, other N64 games.
 
 ## ROM facts (SMB World, NROM)
 

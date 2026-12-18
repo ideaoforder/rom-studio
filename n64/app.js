@@ -12,7 +12,7 @@ const el = (tag, attrs = {}, ...kids) => {
   return e;
 };
 const STORE = "rom-studio-n64-v1";
-const S = { P: null, rom: null, segs: null, colors: {}, ownShades: false, undo: [], redo: [], name: "" };
+const S = { P: null, rom: null, segs: null, model: null, colors: {}, ownShades: false, undo: [], redo: [], name: "", view: { yaw: -0.5, pitch: 0.12 } };
 
 // ------------------------------------------------------------------ model
 const orig = c => N64Rom.slotColors(S.segs, c);
@@ -58,7 +58,8 @@ function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = fal
 function useRom(rom, state) {
   const P = window.N64_PROFILES.find(p => N64Rom.matches(p, rom));
   if (!P) return false;
-  S.P = P; S.rom = rom; S.segs = N64Rom.decodeSegments(P, rom);
+  S.P = P; S.rom = rom; S.segs = N64Rom.decodeSegments(P, rom); S.model = null;
+  try { if (P.preview) S.model = N64Model.read(P, rom, S.segs); } catch (e) { console.error(e); } // no preview, still editable
   S.colors = state?.colors || {}; S.name = state?.name || ""; S.undo = []; S.redo = [];
   $("#romChip").textContent = P.game; $("#romChip").className = "chip ok";
   $("#welcome").hidden = true; persist(); keepRom(rom); updButtons(); render(); return true;
@@ -141,7 +142,7 @@ function doDownload() {
 function render() {
   $("#viewArt").hidden = !S.P; if (!S.P) return;
   $("#ownShades").checked = S.ownShades;
-  renderPresets(); renderSlots(); renderStrip();
+  renderPresets(); renderSlots(); renderMario();
 }
 function renderPresets() {
   const box = $("#presets"); box.replaceChildren(el("span", { class: "label" }, "Try"));
@@ -173,17 +174,37 @@ function renderSlots() {
       el("button", { type: "button", class: "btn", disabled: !edited, title: `Back to #${o.main}`, onclick: () => { checkpoint(); delete S.colors[c.id]; changed(); } }, "Reset")));
   }
 }
-// The strip: each slot as a lit ball (light to shadow), so the pair reads the way the game shades it.
-function renderStrip() {
-  const box = $("#strip"); box.replaceChildren();
-  for (const c of S.P.colors) {
-    const v = cur(c);
-    box.append(el("div", { class: "ball", title: c.label, style: `background: radial-gradient(circle at 35% 30%, ${toCss(v.main)} 0 38%, ${toCss(v.shade)} 100%)` }, el("span", {}, c.label)));
-  }
+// Mario as the game draws him, from the ROM's own model, with the current colours. Drag to turn him.
+function renderMario() {
+  const c = $("#mario"); $("#previewPanel").hidden = !S.model; if (!S.model) return;
+  const r = c.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = Math.round((r.width || 300) * dpr), h = Math.round((r.height || 380) * dpr);
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  const byId = Object.fromEntries(S.P.colors.map(x => [x.id, x]));
+  N64Render.draw(c, S.model, (id, role) => cur(byId[id])[role].match(/../g).map(x => parseInt(x, 16)), S.view);
+}
+let spin = 0; // turns slowly until someone touches him
+function spinMario(t) {
+  if (spin === -1) return;
+  if (S.model && !document.hidden && !$("#viewArt").hidden) { S.view.yaw = -0.5 + Math.sin(t / 2400) * 0.9; renderMario(); }
+  spin = requestAnimationFrame(spinMario);
+}
+function marioEvents() {
+  const c = $("#mario"); let drag = null;
+  c.addEventListener("pointerdown", e => { cancelAnimationFrame(spin); spin = -1; drag = { x: e.clientX, y: e.clientY, yaw: S.view.yaw, pitch: S.view.pitch }; c.setPointerCapture(e.pointerId); });
+  c.addEventListener("pointermove", e => {
+    if (!drag) return;
+    S.view.yaw = drag.yaw + (e.clientX - drag.x) * 0.012;
+    S.view.pitch = Math.max(-0.6, Math.min(0.9, drag.pitch + (e.clientY - drag.y) * 0.008));
+    renderMario();
+  });
+  const end = () => { drag = null; }; c.addEventListener("pointerup", end); c.addEventListener("pointercancel", end);
+  addEventListener("resize", () => renderMario());
+  spin = requestAnimationFrame(spinMario);
 }
 // While a picker is open, show the colour without saving or adding undo steps; "change" commits one undo step.
 let before = null;
-function preview(c, v) { if (before == null) before = snap(); setSlot(c, v); renderStrip(); }
+function preview(c, v) { if (before == null) before = snap(); setSlot(c, v); renderMario(); }
 function commit(c, v) {
   const was = before ?? snap(); before = null;
   setSlot(c, v); if (snap() === was) return render();
@@ -204,7 +225,7 @@ function init() {
     if (e.target.matches("input[type=text], textarea, select")) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
   });
-  render();
+  marioEvents(); render();
   // a ROM inserted on the landing page (../index.html) opens as if it had been picked here; otherwise reopen the last one
   (window.RomHandoff ? RomHandoff.take() : Promise.resolve(null)).then(async f => {
     if (f) return openRom(f);

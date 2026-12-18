@@ -1,7 +1,8 @@
 """Super Mario 64 (USA), the N64 page. Needs SM64_ROM=/path/to/Super Mario 64 (USA).z64 (.v64/.n64 work too).
 Optional boot check: mupen64plus (ui-console + rice video plugin) and xvfb-run on PATH (apt install mupen64plus-ui-console
 mupen64plus-video-rice mupen64plus-rsp-hle xvfb).
-1. The page opens the ROM in all three byte orders; the colour slots read back the decomp's defaults.
+1. The page opens the ROM in all three byte orders; the colour slots read back the decomp's defaults; the preview
+   reads Mario's model, idle pose and textures from the ROM and draws him in the current colours.
 2. A preset + a hand-picked colour -> download -> Ruby build is byte-identical -> the IPS rebuilds the same ROM.
 3. Reopening the downloaded project and downloading again gives the same ROM; an untouched build is the original.
 4. Both builds boot; in the attract demo, the pixels that differ are red/blue in the original and green in the edit."""
@@ -60,6 +61,16 @@ with sync_playwright() as p:
     want = {"overalls": ("0000FF", "00007F"), "cap": ("FF0000", "7F0000"), "gloves": ("FFFFFF", "7F7F7F"), "shoes": ("721C0E", "390E07"), "skin": ("FEC179", "7F603C"), "hair": ("730600", "390300")}
     check("colour slots = the decomp's Lights1 values", all(slots[k] == {"main": m, "shade": s} for k, (m, s) in want.items()), slots)
 
+    # the preview: Mario read from the ROM (model, idle pose, textures) and drawn with the current colours
+    m = pg.evaluate("[S.model.verts.length, S.model.tris.length, S.model.textures.length]")
+    check("preview model read from the ROM", m == [944, 752, 5], m)
+    pix = lambda: pg.evaluate("""(() => { const c = $('#mario'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0, red = 0, green = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i + 3]) { n++; if (d[i] > 150 && d[i + 1] < 60) red++; if (d[i + 1] > 120 && d[i] < 60 && d[i + 2] < 60) green++; } return [n, red, green]; })()""")
+    pg.evaluate("cancelAnimationFrame(spin); spin = -1; S.view = { yaw: -0.5, pitch: 0.12 }; renderMario()")
+    before = pix()
+    pg.get_by_role("button", name="Green (Luigi)").click(); pg.evaluate("renderMario()"); after = pix()
+    check("preview draws Mario; the Luigi preset turns his red to green", before[0] > 20000 and before[1] > 3000 and after[2] > 3000 and after[1] < before[1] // 3, (before, after))
+    pg.click("#btnUndo")
     # 2. preset, then a colour picked by hand with its own shadow
     pg.get_by_role("button", name="Green (Luigi)").click()
     pg.check("#ownShades")

@@ -20,6 +20,9 @@ window.N64_PROFILES.push({
     { id: "skin", label: "Skin", seg: "mario", at: 0x60 },
     { id: "hair", label: "Hair & moustache", seg: "mario", at: 0x78 },
   ],
+  // The preview: segment 4 is the unpacked Mario data, 0x17 his geo layouts (stored raw at 0x1279B0).
+  // geo = mario_geo_load_body; anim = the Mario animation table, MARIO_ANIM_IDLE_HEAD_LEFT (0xC3), first frame.
+  preview: { segments: { "04": "mario", "17": 0x1279B0 }, geo: 0x17002CE0, anim: { table: 0x4EC000, index: 0xC3, frame: 0 } },
   // main colours; shades are half of each (as in the game)
   presets: {
     "Original": {},

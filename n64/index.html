@@ -15,7 +15,7 @@
 <style>
 /* N64 page: the SNES workbench look, with colour slots instead of a tile painter */
 .n64 { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); align-items: start; }
-@media (max-width: 900px) { .n64 { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .n64 { grid-template-columns: minmax(0, 1fr); } #previewPanel { order: -1; } #mario { height: 300px; } }
 #slots { display: flex; flex-direction: column; }
 .slot { display: grid; grid-template-columns: minmax(120px, 1fr) auto auto 9ch auto; gap: 10px; align-items: center; padding: 10px 4px; border-bottom: 1px solid var(--line); }
 .slot:last-child { border-bottom: 0; }
@@ -30,10 +30,9 @@
 #presets .btn { display: inline-flex; align-items: center; gap: 6px; }
 .dots { display: inline-flex; } .dots i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
 .dots i + i { margin-left: -4px; }
-#strip { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px 16px; padding: 18px 12px; }
-.ball { width: 100%; aspect-ratio: 1; border-radius: 50%; position: relative; box-shadow: 0 6px 10px -6px rgba(0,0,0,.6); }
-.ball span { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 4px; font-size: 10px; color: #cfc9be; white-space: nowrap; }
-.well.strip { display: block; min-height: 0; padding-bottom: 26px; }
+.well.stage { display: block; padding: 0; min-height: 0; background: radial-gradient(34% 5% at 50% 89%, rgba(0,0,0,.55), transparent), linear-gradient(#2d3a52, var(--well) 78%); }
+#mario { width: 100%; height: 400px; touch-action: none; cursor: grab; image-rendering: auto; }
+#mario:active { cursor: grabbing; }
 .own { display: flex; gap: 8px; align-items: center; font-size: 13px; }
 </style>
 </head>
@@ -70,10 +69,10 @@
       <div id="slots"></div>
       <label class="own"><input type="checkbox" id="ownShades"> Pick the shadow colours myself (otherwise each shadow is the colour at half brightness, like the game's own)</label>
     </main>
-    <aside class="panel">
-      <div class="ph"><h2>Preview</h2></div>
-      <div class="well strip"><div id="strip"></div></div>
-      <p class="hint">Download and play to see it on Mario. These change Mario in every level. The spinning head on the title screen and the letter on the cap are separate, so they keep their colours for now.</p>
+    <aside class="panel" id="previewPanel">
+      <div class="ph"><h2>Mario</h2><span class="hint">drag to turn him</span></div>
+      <div class="well stage"><canvas id="mario" aria-label="Mario, drawn from your ROM with these colours"></canvas></div>
+      <p class="hint">Drawn from your ROM: his model, his standing pose, and the game's lighting. These colours change Mario in every level. The letter on his cap is a picture, not a colour, so it stays as it is. The spinning head on the title screen is separate and keeps its colours for now.</p>
     </aside>
   </section>
 </div>
@@ -96,6 +95,8 @@
 <script src="../lib/files.js"></script>
 <script src="../lib/handoff.js"></script>
 <script src="lib/rom.js"></script>
+<script src="lib/model.js"></script>
+<script src="lib/render.js"></script>
 <script>window.N64_PROFILES = [];</script>
 <script src="profiles/sm64.js"></script>
 <script src="app.js"></script>

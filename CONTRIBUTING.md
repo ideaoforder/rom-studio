@@ -82,6 +82,9 @@ window.N64_PROFILES.push({
                to: 0x800000 }],                                   // where the edited copy goes, uncompressed
   colors: [{ id: "cap", label: "Cap & shirt", seg: "mario", at: 0x18 }],   // a Lights1 struct in the unpacked segment
   presets: { "Green (Luigi)": { cap: "00A000" } },               // main colours; shadows are half of each
+  preview: { segments: { "04": "mario", "17": 0x1279B0 },         // segment number -> a profile segment id, or a raw ROM offset
+             geo: 0x17002CE0,                                     // the geo layout to draw (segmented address)
+             anim: { table: 0x4EC000, index: 0xC3, frame: 0 } },  // the pose: an animation table entry and frame
 });
 ```
 
