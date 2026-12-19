@@ -39,10 +39,11 @@
 #texList button { text-align: left; border: 1px solid transparent; background: transparent; border-radius: var(--r); padding: 4px 6px; cursor: pointer; display: flex; gap: 8px; align-items: center; }
 #texList button:hover { border-color: var(--line); }
 #texList button[aria-current="true"] { border-color: var(--sel); box-shadow: inset 0 0 0 1px var(--sel); }
-#texList canvas { width: 32px; height: 32px; border-radius: 3px; flex: none; image-rendering: pixelated; }
+#texList canvas { width: 32px; height: 32px; border-radius: 3px; flex: none; image-rendering: pixelated; object-fit: contain; }
 #texList .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: auto; flex: none; }
 .checker { background: repeating-conic-gradient(#d8d4cc 0 25%, #bdb8af 0 50%) 0 0 / 16px 16px; }
 .paintbox { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+#modeSeg { align-self: flex-start; }
 .canvasbox { border-radius: var(--r); align-self: flex-start; width: min(100%, 420px); aspect-ratio: 1; box-shadow: inset 0 0 0 1px var(--line); }
 #paint { width: 100%; height: 100%; touch-action: none; cursor: crosshair; image-rendering: pixelated; }
 .inkrow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -125,6 +126,7 @@
               <div id="texSwatches"></div>
             </div>
             <div class="tools">
+              <button class="btn" type="button" id="btnTexTint" title="The whole picture in the pencil colour, keeping its lights and darks">Tint with this colour</button>
               <button class="btn" type="button" id="btnTexClear">Make it all see-through</button>
               <button class="btn" type="button" id="btnTexReset">Back to the game's picture</button>
             </div>
@@ -134,8 +136,9 @@
     </main>
     <aside class="panel" id="previewPanel">
       <div class="ph"><h2>Mario</h2><span class="hint">drag to turn him</span></div>
+      <div class="seg" id="modeSeg" aria-label="Power-up" hidden></div>
       <div class="well stage"><canvas id="mario" aria-label="Mario, drawn from your ROM with these colours"></canvas></div>
-      <p class="hint">Drawn from your ROM: his model, his standing pose, and the game's lighting. These colours change Mario in every level. Paint the letter on his cap, his eyes, moustache and buttons under Pictures. The spinning head on the title screen is separate and keeps its look for now.</p>
+      <p class="hint">Drawn from your ROM: his model, his standing pose, and the game's lighting. These colours change Mario in every level. Paint the letter on his cap, his eyes, moustache and buttons under Pictures, and the wing cap's wings and the metal cap's shine too. The spinning head on the title screen is separate and keeps its look for now.</p>
     </aside>
   </section>
 </div>

@@ -31,6 +31,10 @@ window.N64_PROFILES.push({
     { id: "moustache", label: "Moustache", seg: "mario", at: 0x2890, w: 32, h: 32 },
     { id: "sideburns", label: "Sideburns", seg: "mario", at: 0x2090, w: 32, h: 32 },
     { id: "buttons", label: "Buttons", seg: "mario", at: 0x1090, w: 32, h: 32 },
+    // power-ups; `mode` = the preview to show while painting it
+    { id: "wing", label: "Wing cap: wing", seg: "mario", at: 0x8090, w: 32, h: 64, mode: "wing" },
+    { id: "wing_tip", label: "Wing cap: wing tip", seg: "mario", at: 0x9090, w: 32, h: 64, mode: "wing" },
+    { id: "metal", label: "Metal cap: shine", seg: "mario", at: 0x0090, w: 64, h: 32, mode: "metal" },
   ],
   // Colours that live in pictures. `slot`: the pictures follow that colour slot (the moustache and sideburns are their
   // own pictures, but should match the hair). Otherwise the tint gets its own row (eye colour). `pick` says which
@@ -42,7 +46,10 @@ window.N64_PROFILES.push({
   ],
   // The preview: segment 4 is the unpacked Mario data, 0x17 his geo layouts (stored raw at 0x1279B0).
   // geo = mario_geo_load_body; anim = the Mario animation table, MARIO_ANIM_IDLE_HEAD_LEFT (0xC3), first frame.
-  preview: { segments: { "04": "mario", "17": 0x1279B0 }, geo: 0x17002CE0, anim: { table: 0x4EC000, index: 0xC3, frame: 0 } },
+  // modes: the cap power-ups. Wing cap = the normal body with the cap's wings (hidden by the game otherwise);
+  // metal cap = mario_metal_geo_body (0x17001AC4), the metal picture wrapped all over him.
+  preview: { segments: { "04": "mario", "17": 0x1279B0 }, geo: 0x17002CE0, anim: { table: 0x4EC000, index: 0xC3, frame: 0 },
+    modes: { normal: { label: "Normal", geo: 0x17002CE0 }, wing: { label: "Wing cap", geo: 0x17002CE0, wings: true }, metal: { label: "Metal cap", geo: 0x17001AC4 } } },
   // main colours; shades are half of each (as in the game)
   presets: {
     "Original": {},

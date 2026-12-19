@@ -38,12 +38,18 @@
         case 0x0B: case 0x0C: case 0x17: case 0x20: add({ t: "group" }); at += 4; continue;
         case 0x0D: add({ t: "group" }); at += 8; continue;
         case 0x0E: add({ t: "switch" }); at += 8; continue;                                 // we always draw case 0
-        case 0x10: {
+        case 0x10: { // translate and/or rotate (angles in degrees); for Mario, only the wing cap's wings
           const kind = (p >> 4) & 7, dl = p & 0x80, size = [16, 8, 8, 4][kind] + (dl ? 4 : 0);
-          add({ t: "skip" }); at += size; continue;                                         // only the wing cap's wings use these
+          const v = k => s16(d, o + k), deg = k => v(k) * 32768 / 180;
+          const n = { t: "trot", layer: p & 0x0F,
+            tr: kind === 0 ? [v(4), v(6), v(8)] : kind === 1 ? [v(2), v(4), v(6)] : [0, 0, 0],
+            rot: kind === 0 ? [deg(10), deg(12), deg(14)] : kind === 2 ? [deg(2), deg(4), deg(6)] : kind === 3 ? [0, deg(2), 0] : [0, 0, 0] };
+          if (dl) n.dl = u32(d, o + size - 4);
+          add(n); at += size; continue;
         }
-        case 0x11: case 0x12: case 0x14: {
-          const n = { t: op === 0x11 ? "translate" : op === 0x12 ? "rotate" : "group", v: [s16(d, o + 2), s16(d, o + 4), s16(d, o + 6)], layer: p & 0x7F };
+        case 0x11: case 0x12: case 0x14: { // translate / rotate (degrees) / billboard
+          const deg = op === 0x12 ? 32768 / 180 : 1;
+          const n = { t: op === 0x11 ? "translate" : op === 0x12 ? "rotate" : "group", v: [s16(d, o + 2) * deg, s16(d, o + 4) * deg, s16(d, o + 6) * deg], layer: p & 0x7F };
           if (p & 0x80) n.dl = u32(d, o + 8);
           add(n); at += p & 0x80 ? 12 : 8; continue;
         }
@@ -78,8 +84,9 @@
   }
 
   // ---- F3D display lists
-  function read(P, rom, segs) {
-    const pv = P.preview, map = {};
+  // mode: a key of P.preview.modes ({geo, wings}); default: P.preview.geo
+  function read(P, rom, segs, mode) {
+    const pv = P.preview, map = {}, M0 = (pv.modes && pv.modes[mode]) || { geo: pv.geo }, withWings = !!M0.wings;
     for (const [k, v] of Object.entries(pv.segments)) map[parseInt(k, 16)] = typeof v === "string" ? [segs[v], 0] : [rom, v];
     const seg = a => { const m = map[a >>> 24]; if (!m) throw new Error(`Segment 0x${(a >>> 24).toString(16)} isn't mapped`); return [m[0], m[1] + (a & 0xFFFFFF)]; };
     const slotAt = {}; // segment offset of a Lights1 -> colour slot id
@@ -89,7 +96,8 @@
 
     const verts = [], tris = [], textures = [], texKey = new Map();
     const buf = new Array(32).fill(-1);
-    const st = { amb: [0, 0, 0], dif: [255, 255, 255], tex: false, timg: 0, tw: 32, th: 32, ss: 1, ts: 1 };
+    const st = { amb: [0, 0, 0], dif: [255, 255, 255], tex: false, timg: 0, tw: 32, th: 32, ss: 1, ts: 1, geom: 0x2000 | 0x20000, layer: 1 };
+    const G_CULL_BACK = 0x2000, G_TEXTURE_GEN = 0x40000;
     function texture() {
       const key = st.timg + ":" + st.tw + "x" + st.th; if (texKey.has(key)) return texKey.get(key);
       const [d, o] = seg(st.timg), px = new Uint8ClampedArray(st.tw * st.th * 4);
@@ -106,6 +114,8 @@
           if (d[o + 1] === 0x86) st.dif = lightRef(w1, 8); else if (d[o + 1] === 0x88) st.amb = lightRef(w1, 0);
           continue;
         }
+        if (op === 0xB7) { st.geom |= w1; continue; }                                       // set / clear geometry mode
+        if (op === 0xB6) { st.geom &= ~w1; continue; }
         if (op === 0xBB) { st.tex = (d[o + 3] & 1) === 1; st.ss = (w1 >>> 16) / 65536; st.ts = (w1 & 0xFFFF) / 65536; continue; }
         if (op === 0xFD) { st.timg = w1; continue; }
         if (op === 0xF2) { st.tw = ((w1 >>> 12) & 0xFFF) / 4 + 1; st.th = (w1 & 0xFFF) / 4 + 1; continue; }
@@ -122,22 +132,31 @@
           }
           continue;
         }
-        if (op === 0xBF) { tris.push({ v: [d[o + 5] / 10, d[o + 6] / 10, d[o + 7] / 10].map(i => buf[i]), tex: st.tex ? texture() : -1 }); continue; }
+        if (op === 0xBF) {
+          // how a textured triangle combines: "blend" = picture over the shading by its alpha (Mario's face, buttons),
+          // "decal" = the picture alone, see-through where it's clear (the alpha layer: wings), "env" = the picture
+          // wrapped by the normals (G_TEXTURE_GEN: metal Mario)
+          const how = !st.tex ? null : st.geom & G_TEXTURE_GEN ? "env" : st.layer === 4 ? "decal" : "blend";
+          tris.push({ v: [d[o + 5] / 10, d[o + 6] / 10, d[o + 7] / 10].map(i => buf[i]), tex: st.tex ? texture() : -1, how, twoSided: !(st.geom & G_CULL_BACK) });
+          continue;
+        }
         // everything else (syncs, combine mode, tile setup, geometry mode) doesn't change the shape
       }
     }
+    const layerOk = l => l == null || l === 1 || (withWings && l === 4);                 // opaque, plus the wings' alpha layer
     function walk(n, M, anim) {
-      if (n.t === "skip") return;
+      if (n.t === "trot" && !withWings) return;                                            // the game hides these without the wing cap
       let m = M;
       if (n.t === "part") m = mul(anim(n), M);
+      else if (n.t === "trot") m = mul(rotTrans(n.tr, n.rot), M);
       else if (n.t === "translate") m = mul(rotTrans(n.v, [0, 0, 0]), M);
       else if (n.t === "rotate") m = mul(rotTrans([0, 0, 0], n.v), M);
       else if (n.t === "scale") m = mul(scaleM(n.s), M);
-      if (n.dl && (n.layer == null || n.layer === 1)) run(n.dl, m, 0);                     // opaque layer only
+      if (n.dl && layerOk(n.layer)) { st.layer = n.layer ?? 1; run(n.dl, m, 0); }
       if (n.t === "switch") { if (n.kids[0]) walk(n.kids[0], m, anim); return; }
       for (const k of n.kids) walk(k, m, anim);
     }
-    const tree = geoTree(seg, pv.geo);
+    const tree = geoTree(seg, M0.geo);
     const t = pv.anim, at = t.table + u32(rom, t.table + 8 + t.index * 8);
     walk(tree, ident(), animReader(rom, at, t.frame || 0));
     return { verts, tris: tris.filter(x => x.v.every(i => i >= 0)), textures };

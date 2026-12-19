@@ -118,6 +118,26 @@ with sync_playwright() as p:
     check("a palette for another game is refused", "not Super Mario 64" in pg.text_content("#toast") or "is for smw" in pg.text_content("#toast"), pg.text_content("#toast"))
     pg.locator("#presets .mine button[aria-label='Delete Test Luigi']").click()
     pg.click("#btnStart"); pg.evaluate("S.undo = []; S.redo = []; updButtons()")
+    # power-ups: the preview's wing and metal modes, and tinting their pictures
+    modes = pg.evaluate("['normal', 'wing', 'metal'].map(m => { setMode(m); const r = S.model; return [m, r.tris.length, r.tris.filter(t => t.how === 'decal').length, r.tris.filter(t => t.how === 'env').length]; })")
+    check("preview modes: wing cap adds the wings, metal cap wraps the shine", modes == [["normal", 752, 0, 0], ["wing", 760, 8, 0], ["metal", 752, 0, 752]], modes)
+    pg.evaluate("setMode('normal')"); pg.click("#tabPictures")
+    pg.locator("#texList button", has_text="Metal cap").click()
+    check("picking the metal picture shows Metal cap", pg.evaluate("S.mode") == "metal")
+    pg.evaluate("S.ink = wordOf(255, 200, 40); renderPictures()"); pg.click("#btnTexTint")
+    gold = pg.evaluate("Array.from(N64Rom.hexWords(S.textures.metal))")
+    check("tint makes the metal shine gold, lights and darks kept", all(((w >> 11) & 31) >= ((w >> 6) & 31) >= ((w >> 1) & 31) for w in gold) and len({w for w in gold}) > 8, len(set(gold)))
+    pg.evaluate("cancelAnimationFrame(spin); spin = -1; S.view = { yaw: -0.5, pitch: 0.12 }; renderMario()")
+    g = pg.evaluate("""(() => { const c = $('#mario'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0, gold = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i + 3]) { n++; if (d[i] >= d[i + 1] && d[i + 1] >= d[i + 2]) gold++; } return [n, gold]; })()""")
+    check("the metal preview turns gold", g[0] > 15000 and g[1] > g[0] * 0.8, g)
+    pg.locator("#texList button", has_text="Wing cap: wing").first.click()
+    check("picking a wing picture shows Wing cap", pg.evaluate("S.mode") == "wing")
+    pg.evaluate("S.ink = wordOf(255, 60, 60); renderPictures()"); pg.click("#btnTexTint")
+    pg.locator("#texList button", has_text="Cap emblem").click()
+    check("other pictures go back to Normal", pg.evaluate("S.mode") == "normal")
+    power = pg.evaluate("({ metal: S.textures.metal, wing: S.textures.wing })")
+    pg.click("#btnStart"); pg.evaluate("S.undo = []; S.redo = []; S.tex = 0; updButtons()"); pg.click("button[data-tab=colours]")
     # 2. preset, then a colour picked by hand with its own shadow
     pg.get_by_role("button", name="Green (Luigi)").click()
     pg.check("#ownShades")
@@ -147,7 +167,9 @@ with sync_playwright() as p:
     reds = pg.evaluate("""(() => { const c = $('#mario'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height * .35).data; let n = 0;
       for (let i = 0; i < d.length; i += 4) if (d[i + 3] && d[i] > 180 && d[i + 1] < 60 && d[i + 2] < 60) n++; return n; })()""")
     check("the preview shows the painted emblem (no red M on the green cap)", reds < 20, reds)
+    pg.evaluate(f"S.textures.metal = {json.dumps(power['metal'])}; S.textures.wing = {json.dumps(power['wing'])}; changed()")
     z, x, cfg, js, rb, r = download(pg, "edit")
+    check("power-up pictures in the built ROM", js[0x800000 + 0x90:0x800000 + 0x1090].hex().upper() == power["metal"] and js[0x800000 + 0x8090:0x800000 + 0x9090].hex().upper() == power["wing"])
     check("Ruby build == browser build", r.returncode == 0 and js == rb, r.stderr[-300:])
     check("built ROM grew to 16 MB with a valid boot checksum", len(js) == 0x1000000 and js[0x10:0x18] == crc6102(js), js[0x10:0x18].hex())
     ips = [n for n in zipfile.ZipFile(z).namelist() if n.endswith(".ips")][0]

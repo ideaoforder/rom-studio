@@ -14,7 +14,7 @@ const el = (tag, attrs = {}, ...kids) => {
 };
 const STORE = "rom-studio-n64-v1";
 const S = { P: null, rom: null, segs: null, model: null, colors: {}, textures: {}, tints: {}, ownShades: false, undo: [], redo: [], name: "", view: { yaw: -0.5, pitch: 0.12 },
-  tab: "colours", tex: 0, tool: "pen", size: 1, mirror: false, ink: 0xF801 /* red, drawn */ };
+  tab: "colours", tex: 0, mode: "normal", models: {}, tool: "pen", size: 1, mirror: false, ink: 0xF801 /* red, drawn */ };
 
 // ------------------------------------------------------------------ model
 const orig = c => N64Rom.slotColors(S.segs, c);
@@ -104,8 +104,8 @@ function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = fal
 function useRom(rom, state) {
   const P = window.N64_PROFILES.find(p => N64Rom.matches(p, rom));
   if (!P) return false;
-  S.P = P; S.rom = rom; S.segs = N64Rom.decodeSegments(P, rom); S.model = null;
-  try { if (P.preview) S.model = N64Model.read(P, rom, S.segs); } catch (e) { console.error(e); } // no preview, still editable
+  S.P = P; S.rom = rom; S.segs = N64Rom.decodeSegments(P, rom); S.models = {}; S.mode = "normal"; S.model = null;
+  setMode("normal");
   S.colors = state?.colors || {}; S.textures = state?.textures || {}; S.tints = state?.tints || {}; refMemo.clear(); S.name = state?.name || ""; S.undo = []; S.redo = []; origWords.clear();
   $("#romChip").textContent = P.game; $("#romChip").className = "chip ok";
   $("#welcome").hidden = true; persist(); keepRom(rom); updButtons(); render(); return true;
@@ -320,6 +320,15 @@ function renderSlots() {
       el("button", { type: "button", class: "btn", disabled: !edited, onclick: () => { checkpoint(); retint(td, S.tints[td.id], null); delete S.tints[td.id]; changed(); } }, "Reset")));
   }
 }
+// preview modes (the cap power-ups); each model is read once
+const modes = () => (S.P && S.P.preview && S.P.preview.modes) || {};
+function setMode(m) {
+  if (!S.P || !S.P.preview) { S.model = null; return; }
+  if (!(m in S.models)) { try { S.models[m] = N64Model.read(S.P, S.rom, S.segs, m); } catch (e) { console.error(e); S.models[m] = null; } }
+  S.mode = m; S.model = S.models[m] || S.models.normal || null;
+  const box = $("#modeSeg"); box.replaceChildren(); box.hidden = Object.keys(modes()).length < 2;
+  for (const [k, v] of Object.entries(modes())) box.append(el("button", { type: "button", "aria-pressed": String(k === S.mode), onclick: () => { setMode(k); renderMario(); } }, v.label || k));
+}
 // Mario as the game draws him, from the ROM's own model, with the current colours. Drag to turn him.
 function renderMario() {
   const c = $("#mario"); $("#previewPanel").hidden = !S.model; if (!S.model) return;
@@ -380,10 +389,11 @@ function renderPictures() {
   const list = $("#texList"); list.replaceChildren();
   texDefs().forEach((t, i) => {
     const c = el("canvas", { class: "checker" }); drawWords(c, t, words(t), 2, false);
-    list.append(el("button", { type: "button", "aria-current": String(i === S.tex), onclick: () => { S.tex = i; render(); } }, c, el("span", {}, t.label), S.textures[t.id] ? el("i", { class: "dot", title: "painted" }) : null));
+    list.append(el("button", { type: "button", "aria-current": String(i === S.tex), onclick: () => pickTex(i) }, c, el("span", {}, t.label), S.textures[t.id] ? el("i", { class: "dot", title: "painted" }) : null));
   });
   const t = curTex(), w = words(t);
   $("#texTitle").textContent = t.label;
+  const cell = 420 / Math.max(t.w, t.h); $(".canvasbox").style.cssText = `aspect-ratio: ${t.w} / ${t.h}; width: min(100%, ${Math.round(t.w * cell)}px)`;
   drawWords($("#paint"), t, w, 12, true);
   document.querySelectorAll("#toolSeg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.tool === S.tool)));
   document.querySelectorAll("#sizeSeg button").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.size === S.size)));
@@ -395,6 +405,12 @@ function renderPictures() {
   for (const x of [...count.keys()].sort((a, b) => count.get(b) - count.get(a)).slice(0, 15))
     sw.append(el("button", { type: "button", class: "sw", style: `background:${cssOf(x)}`, title: cssOf(x), "aria-pressed": String(S.tool !== "erase" && x === S.ink), onclick: () => { S.ink = x; if (S.tool === "erase" || S.tool === "pick") S.tool = "pen"; renderPictures(); } }));
   $("#inkIn").value = cssOf(S.ink);
+}
+// picking a power-up picture shows that power-up in the preview, and back to normal for the rest
+function pickTex(i) {
+  S.tex = i; const want = curTex().mode || "normal";
+  if (want !== S.mode && (curTex().mode || S.mode !== "normal")) setMode(want);
+  render();
 }
 function texel(ev) {
   const c = $("#paint"), r = c.getBoundingClientRect(), t = curTex();
@@ -440,6 +456,14 @@ function paintEvents() {
   $("#inkIn").addEventListener("input", e => { const h = e.target.value; S.ink = wordOf(parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)); if (S.tool === "erase" || S.tool === "pick") S.tool = "pen"; });
   $("#inkIn").addEventListener("change", () => renderPictures());
   $("#btnTexReset").onclick = () => { const t = curTex(); checkpoint(); delete S.textures[t.id]; changed(); toast(`${t.label}: back to the game's picture`); };
+  // tint: the whole picture in the pencil colour, keeping its lights and darks (the brightest pixel gets the colour)
+  $("#btnTexTint").onclick = () => {
+    const t = curTex(), w = words(t), ink = rgbOf(S.ink); let top = 1;
+    for (const x of w) if (x & 1) top = Math.max(top, lum(x));
+    checkpoint();
+    for (let i = 0; i < w.length; i++) if (w[i] & 1) { const f = lum(w[i]) / top; w[i] = wordOf(...ink.map(c => Math.min(255, c * f))); }
+    setWords(t, w); changed(); toast(`${t.label}: tinted ${cssOf(S.ink)}`);
+  };
   $("#btnTexClear").onclick = () => { const t = curTex(); checkpoint(); setWords(t, new Uint16Array(t.w * t.h)); changed(); toast(`${t.label}: cleared. See-through shows the colour underneath.`); };
 }
 

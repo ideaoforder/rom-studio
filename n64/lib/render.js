@@ -27,28 +27,44 @@
     const P = model.verts.map(v => {
       const q = rot([v.p[0] - b.c[0], v.p[1] - b.c[1], v.p[2] - b.c[2]]), n = rot(v.n);
       const d = Math.max(0, n[0] * L[0] + n[1] * L[1] + n[2] * L[2]), a = col(v.amb, "shade"), f = col(v.dif, "main");
-      return { x: W / 2 + q[0] * s, y: H / 2 - q[1] * s, z: q[2], c: [0, 1, 2].map(i => Math.min(255, a[i] + f[i] * d)), uv: v.uv };
+      return { x: W / 2 + q[0] * s, y: H / 2 - q[1] * s, z: q[2], c: [0, 1, 2].map(i => Math.min(255, a[i] + f[i] * d)), uv: v.uv, n };
     });
 
     for (const t of model.tris) {
       const [A, B, C] = t.v.map(i => P[i]);
       const area = (B.x - A.x) * (C.y - A.y) - (C.x - A.x) * (B.y - A.y);
-      if (area >= 0) continue; // back face (screen y points down, so front faces are clockwise here)
-      const tex = t.tex >= 0 ? model.textures[t.tex] : null;
+      if (area >= 0 && !t.twoSided) continue; // back face (screen y points down, so front faces are clockwise here)
+      if (area === 0) continue;
+      const tex = t.tex >= 0 ? model.textures[t.tex] : null, how = tex ? t.how : null;
+      // env mapping: the texture coordinate comes from the view-space normal, as the RSP's texture generation does
+      const uvA = how === "env" ? [(A.n[0] * .5 + .5) * tex.w, (-A.n[1] * .5 + .5) * tex.h] : A.uv;
+      const uvB = how === "env" ? [(B.n[0] * .5 + .5) * tex.w, (-B.n[1] * .5 + .5) * tex.h] : B.uv;
+      const uvC = how === "env" ? [(C.n[0] * .5 + .5) * tex.w, (-C.n[1] * .5 + .5) * tex.h] : C.uv;
       const x0 = Math.max(0, Math.floor(Math.min(A.x, B.x, C.x))), x1 = Math.min(W - 1, Math.ceil(Math.max(A.x, B.x, C.x)));
       const y0 = Math.max(0, Math.floor(Math.min(A.y, B.y, C.y))), y1 = Math.min(H - 1, Math.ceil(Math.max(A.y, B.y, C.y)));
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         const X = x + 0.5, Y = y + 0.5;
         const w0 = ((B.x - X) * (C.y - Y) - (C.x - X) * (B.y - Y)) / area, w1 = ((C.x - X) * (A.y - Y) - (A.x - X) * (C.y - Y)) / area, w2 = 1 - w0 - w1;
         if (w0 < 0 || w1 < 0 || w2 < 0) continue;
-        const z = w0 * A.z + w1 * B.z + w2 * C.z, k = y * W + x; if (z <= zb[k]) continue; zb[k] = z;
+        const z = w0 * A.z + w1 * B.z + w2 * C.z, k = y * W + x; if (z <= zb[k]) continue;
         let r = w0 * A.c[0] + w1 * B.c[0] + w2 * C.c[0], g = w0 * A.c[1] + w1 * B.c[1] + w2 * C.c[1], bl = w0 * A.c[2] + w1 * B.c[2] + w2 * C.c[2];
         if (tex) {
-          const u = Math.min(tex.w - 1, Math.max(0, Math.floor(w0 * A.uv[0] + w1 * B.uv[0] + w2 * C.uv[0])));
-          const v = Math.min(tex.h - 1, Math.max(0, Math.floor(w0 * A.uv[1] + w1 * B.uv[1] + w2 * C.uv[1])));
+          const fu = w0 * uvA[0] + w1 * uvB[0] + w2 * uvC[0], fv = w0 * uvA[1] + w1 * uvB[1] + w2 * uvC[1];
+          const u = how === "env" ? ((Math.floor(fu) % tex.w) + tex.w) % tex.w : Math.min(tex.w - 1, Math.max(0, Math.floor(fu)));
+          const v = how === "env" ? ((Math.floor(fv) % tex.h) + tex.h) % tex.h : Math.min(tex.h - 1, Math.max(0, Math.floor(fv)));
+          if (how === "env") { // bilinear, as the N64 filters it; the shine is a blurry reflection, so it matters here
+            const x0 = fu - .5, y0 = fv - .5, ix = Math.floor(x0), iy = Math.floor(y0), fx = x0 - ix, fy = y0 - iy;
+            const at = (a, b) => ((((b % tex.h) + tex.h) % tex.h) * tex.w + (((a % tex.w) + tex.w) % tex.w)) * 4;
+            const p00 = at(ix, iy), p10 = at(ix + 1, iy), p01 = at(ix, iy + 1), p11 = at(ix + 1, iy + 1);
+            const mix = c => (tex.px[p00 + c] * (1 - fx) + tex.px[p10 + c] * fx) * (1 - fy) + (tex.px[p01 + c] * (1 - fx) + tex.px[p11 + c] * fx) * fy;
+            r = mix(0); g = mix(1); bl = mix(2); zb[k] = z;
+            px[k * 4] = r; px[k * 4 + 1] = g; px[k * 4 + 2] = bl; px[k * 4 + 3] = 255; continue;
+          }
           const o = (v * tex.w + u) * 4, al = tex.px[o + 3] / 255;
-          r += (tex.px[o] - r) * al; g += (tex.px[o + 1] - g) * al; bl += (tex.px[o + 2] - bl) * al;
+          if (how === "blend") { r += (tex.px[o] - r) * al; g += (tex.px[o + 1] - g) * al; bl += (tex.px[o + 2] - bl) * al; }
+          else { if (how === "decal" && al < .5) continue; r = tex.px[o]; g = tex.px[o + 1]; bl = tex.px[o + 2]; }
         }
+        zb[k] = z;
         px[k * 4] = r; px[k * 4 + 1] = g; px[k * 4 + 2] = bl; px[k * 4 + 3] = 255;
       }
     }
