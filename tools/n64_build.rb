@@ -96,6 +96,22 @@ module N64Studio
     end
   end
 
+  # abilities: rewrite instruction immediates ("float": a lui's float top half, rounded; "int": an addiu immediate)
+  def f32hi(v) = (([v].pack("g").unpack1("N") + 0x8000) >> 16) & 0xFFFF
+
+  def ability_writes(a, value)
+    case a["kind"]
+    when "choice"
+      o = a["options"].find { |x| x["id"] == value } || a["options"].find { |x| x["id"] == a["default"] }
+      (a["floats"] || []).map { |f| [f["at"], f32hi(f["divide"] ? f["base"].to_f / o["scale"] : f["base"] * o["scale"].to_f)] }
+    when "number"
+      n = value.to_f.round.clamp(a["min"], a["max"])
+      (a["ints"] || []).map { |i| [i["at"], n & 0xFFFF] }
+    when "toggle" then (a["ints"] || []).map { |i| [i["at"], value ? i["on"] : i["off"]] }
+    else []
+    end
+  end
+
   def build(p, rom, state)
     colors = state["colors"] || {}
     texs = state["textures"] || {}
@@ -115,6 +131,13 @@ module N64Studio
         out[s["to"], d.bytesize] = d
         out[s["load"], 12] = [0x17, 0x0C, 0x00, s["seg"], s["to"], s["to"] + d.bytesize].pack("C4N2")
       end
+    end
+    abil = state["abilities"] || {}
+    (p["abilities"] || []).each do |a|
+      v = abil[a["id"]]
+      next if v.nil? || v == a["default"]
+
+      ability_writes(a, v).each { |at, imm| out[at + 2, 2] = [imm].pack("n") }
     end
     out[0x10, 8] = crc(out).pack("N2")
     out

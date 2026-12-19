@@ -29,6 +29,13 @@
 @media (max-width: 560px) { .slot { grid-template-columns: 1fr auto auto; } .slot output, .slot .btn { display: none; } }
 #presets .btn { display: inline-flex; align-items: center; gap: 6px; }
 #tabs { align-self: flex-start; }
+.ability { display: grid; grid-template-columns: minmax(150px, 1fr) auto minmax(0, 1fr); gap: 12px; align-items: center; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+.ability .name { font-weight: 700; }
+.ability.edited .name::after { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 8px; vertical-align: 2px; }
+@media (max-width: 620px) { .ability { grid-template-columns: 1fr; gap: 6px; } }
+.stepper { display: inline-flex; gap: 4px; align-items: center; }
+.stepper .num { width: 6ch; text-align: center; font-size: 16px; padding: 6px; }
+.presets .plus { font-size: 10px; color: var(--muted); margin-left: 2px; }
 .charbar { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 #chars { display: flex; flex-wrap: wrap; gap: 6px; }
 #chars .char { display: inline-flex; align-items: center; gap: 6px; }
@@ -104,12 +111,18 @@
       <nav class="seg" id="tabs" aria-label="What to change">
         <button type="button" data-tab="colours" aria-pressed="true">Colours</button>
         <button type="button" data-tab="pictures" id="tabPictures" aria-pressed="false">Pictures</button>
+        <button type="button" data-tab="abilities" id="tabAbilities" aria-pressed="false">Abilities</button>
       </nav>
       <div id="viewColours">
         <div class="ph"><h2>Colours</h2><span class="hint">3D games shade with two colours per part: the colour, and its shadow</span></div>
         <div class="presets" id="presets"></div>
         <div id="slots"></div>
         <label class="own"><input type="checkbox" id="ownShades"> Pick the shadow colours myself (otherwise each shadow is the colour at half brightness, like the game's own)</label>
+      </div>
+      <div id="viewAbilities" hidden>
+        <div class="ph"><h2>Abilities</h2><span class="hint">these change how the game plays, for this character</span></div>
+        <div id="abilityRows"></div>
+        <p class="hint">Download and play to try them. They change the game's own code, so they apply in every level.</p>
       </div>
       <div id="viewPictures" hidden>
         <div class="ph"><h2 id="texTitle">Pictures</h2><span class="hint">see-through pixels show the colour underneath</span></div>

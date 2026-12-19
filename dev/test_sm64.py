@@ -5,7 +5,10 @@ mupen64plus-video-rice mupen64plus-rsp-hle xvfb).
    reads Mario's model, idle pose and textures from the ROM and draws him in the current colours.
 2. A preset + a hand-picked colour + pictures painted with pointer strokes -> download -> Ruby build is byte-identical -> the IPS rebuilds the same ROM.
 3. Reopening the downloaded project and downloading again gives the same ROM; an untouched build is the original.
-4. Both builds boot; in the attract demo, the pixels that differ are red/blue in the original and green in the edit."""
+4. Both builds boot; in the attract demo, the pixels that differ are red/blue in the original and green in the edit.
+5. Abilities, measured in the running game (dev/n64harness: scripted input, Mario's state read from RAM): the route
+   presses through the title, picks file A and the intro text; from frame 2000 Mario jumps (A held), runs, and dies
+   (health poked to nothing). Needs libmupen64plus-dev too."""
 import os, sys, json, zipfile, subprocess, shutil, hashlib
 from playwright.sync_api import sync_playwright
 DEV = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.dirname(DEV); T = f"{DEV}/sm64_test"
@@ -176,7 +179,22 @@ with sync_playwright() as p:
       for (let i = 0; i < d.length; i += 4) if (d[i + 3] && d[i] > 180 && d[i + 1] < 60 && d[i + 2] < 60) n++; return n; })()""")
     check("the preview shows the painted emblem (no red M on the green cap)", reds < 20, reds)
     pg.evaluate(f"S.textures.metal = {json.dumps(power['metal'])}; S.textures.wing = {json.dumps(power['wing'])}; changed()")
+    # abilities: the tab, saved in the character, in the built ROM
+    before_ab = pg.evaluate("S.abilities")
+    check("the Luigi preset brings Higher jumps and Floaty falling", before_ab == {"jump": "higher", "gravity": "floaty"}, before_ab)
+    pg.click("button[data-tab=abilities]"); pg.get_by_role("button", name="Super high").click(); pg.get_by_role("button", name="Super fast").click()
+    pg.locator("[aria-label=more]").click(); pg.locator(".ability", has_text="Never run out").locator("input").check()
+    want = {**before_ab, "jump": "super", "speed": "super", "lives": 5, "endless": True}
+    check("Abilities tab sets them (on top of the Luigi preset's)", pg.evaluate("S.abilities") == want, pg.evaluate("S.abilities"))
+    pg.click("#btnUndo"); check("Undo takes one back", pg.evaluate("S.abilities") == {k: v for k, v in want.items() if k != "endless"}); pg.click("#btnRedo")
+    ab = pg.evaluate("S.abilities"); me = pg.evaluate("S.name")
+    pg.get_by_role("button", name="+ New").click(); new_ab = pg.evaluate("S.abilities")
+    pg.locator("#chars .char", has_text=me).first.click()
+    check("abilities belong to the character", new_ab == {} and pg.evaluate("S.abilities") == ab, (new_ab, pg.evaluate("S.abilities")))
+    pg.locator("#chars .char", has_text="New character").click(); pg.click("#btnCharDel"); pg.wait_for_timeout(100); pg.locator("#chars .char", has_text=me).first.click()
+    pg.evaluate(f"S.abilities = {json.dumps(ab)}; changed()")
     z, x, cfg, js, rb, r = download(pg, "edit")
+    check("abilities in the built ROM (Ruby == page)", js == rb and js[0xD736:0xD738] != z64[0xD736:0xD738] and js[0x1001A:0x1001C] == bytes([0, 5]) and js[0x14CA6:0x14CA8] == bytes([0, 0]), (js == rb, js[0xD736:0xD738].hex(), js[0x1001A:0x1001C].hex(), js[0x14CA6:0x14CA8].hex()))
     check("power-up pictures in the built ROM", js[0x800000 + 0x90:0x800000 + 0x1090].hex().upper() == power["metal"] and js[0x800000 + 0x8090:0x800000 + 0x9090].hex().upper() == power["wing"])
     check("Ruby build == browser build", r.returncode == 0 and js == rb, r.stderr[-300:])
     check("built ROM grew to 16 MB with a valid boot checksum", len(js) == 0x1000000 and js[0x10:0x18] == crc6102(js), js[0x10:0x18].hex())
@@ -203,6 +221,33 @@ with sync_playwright() as p:
     b.close()
 check("no page errors", not errors, errors[:3])
 
+# 5. abilities in the running game
+sys.path.insert(0, f"{DEV}/n64harness")
+import run as n64
+if n64.available():
+    from concurrent.futures import ThreadPoolExecutor
+    NAV = ["100 103 10 0 0", "160 163 10 0 0", "220 223 10 0 0", "300 309 0 -80 0", "310 313 0 0 80", "330 332 80 0 0"] + [f"{f} {f+2} 80 0 0" for f in range(340, 1911, 30)]
+    ACT, Y, SPD, LIVES = "u32:0x8033B17C", "f32:0x8033B1B0", "f32:0x8033B1C4", "s8:0x8033B21D"
+    def measure(rom):
+        rows = {r[0]: r for r in n64.run(rom, NAV + ["2000 2040 80 0 0", "2100 2160 0 0 80", "poke 2200 u16 0x8033B21E 0x00FF"], 2600, [ACT, Y, SPD, LIVES])}
+        if 1999 not in rows or int(rows[1999][1]) != 0x0C400201: return {"error": f"not standing still at 1999: {hex(int(rows[1999][1])) if 1999 in rows else 'no frames'}"}
+        g = rows[1999][2]
+        return {"jump": round(max(rows[f][2] for f in range(2000, 2090)) - g, 1), "air": sum(1 for f in range(2000, 2095) if rows[f][2] > g + .5),
+                "speed": round(max(rows[f][3] for f in range(2100, 2165)), 2), "lives": (int(rows[1999][4]), int(rows[2599][4]))}
+    def ability_rom(ab):  # built by the page's own code, so the bytes are the ones a download gets
+        js = f"""global.window = global; window.N64_PROFILES = []; for (const f of ["lib/rom.js", "profiles/sm64.js"]) require("{REPO}/n64/" + f);
+          const fs = require("fs"); process.stdout.write(Buffer.from(N64Rom.build(N64_PROFILES[0], new Uint8Array(fs.readFileSync("{T}/clean.z64")), {{ abilities: {json.dumps(ab)} }})));"""
+        return subprocess.run(["node", "-e", js], capture_output=True, check=True).stdout
+    cases = {"clean": {}, "luigi": {"jump": "higher", "gravity": "floaty"}, "fast": {"speed": "fast", "lives": 10, "endless": True}}
+    with ThreadPoolExecutor(2) as ex: got = dict(zip(cases, ex.map(lambda ab: measure(ability_rom(ab) if ab else z64), cases.values())))
+    c, l, f = got["clean"], got["luigi"], got["fast"]
+    print("   measured:", got)
+    check("clean: jump, run, a life lost", c.get("jump", 0) > 200 and 31 < c.get("speed", 0) < 33 and c.get("lives") == (4, 3), c)
+    check("Higher + Floaty: higher and longer in the air", "error" not in l and l["jump"] > c["jump"] * 1.4 and l["air"] > c["air"] + 5, l)
+    check("Fast: faster running", "error" not in f and f["speed"] > c["speed"] + 3, f)
+    check("Lives at the start = 10, and Never run out keeps them", f.get("lives") == (10, 10), f.get("lives"))
+else: print("SKIP abilities in the game (needs cc, libmupen64plus-dev, mupen64plus-video-rice, xvfb-run)")
+
 # 4. boot both builds and compare the attract demo
 mupen = shutil.which("mupen64plus") or (os.path.exists("/usr/games/mupen64plus") and "/usr/games/mupen64plus")
 if mupen and shutil.which("xvfb-run"):
@@ -212,7 +257,12 @@ if mupen and shutil.which("xvfb-run"):
         subprocess.run(["timeout", "240", "xvfb-run", "-a", "-s", "-screen 0 640x480x24", mupen, "--noosd", "--nospeedlimit", "--windowed", "--resolution", "640x480",
                         "--gfx", "mupen64plus-video-rice", "--audio", "dummy", "--input", "dummy", "--testshots", "1200", "--sshotdir", d, rom], env=env, capture_output=True)
         fs = sorted(os.listdir(d)); return Image.open(f"{d}/{fs[-1]}").convert("RGB") if fs else None
-    a, e = shot(f"{T}/clean.z64", "orig"), shot(f"{x}/{cfg['output']}", "edit")
+    # the demo replays recorded input, so abilities would send Mario somewhere else: colours and pictures only here
+    looks = {k: v for k, v in cfg["state"].items() if k != "abilities"}
+    js_build = f"""global.window = global; window.N64_PROFILES = []; for (const f of ["lib/rom.js", "profiles/sm64.js"]) require("{REPO}/n64/" + f);
+      const fs = require("fs"); fs.writeFileSync("{T}/looks.z64", N64Rom.build(N64_PROFILES[0], new Uint8Array(fs.readFileSync("{T}/clean.z64")), {json.dumps(looks)}));"""
+    subprocess.run(["node", "-e", js_build], check=True)
+    a, e = shot(f"{T}/clean.z64", "orig"), shot(f"{T}/looks.z64", "edit")
     ok = a is not None and e is not None
     if ok:
         mask = ImageChops.difference(a, e).convert("L").point(lambda v: 255 if v > 40 else 0)

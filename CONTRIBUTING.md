@@ -85,6 +85,12 @@ window.N64_PROFILES.push({
   textures: [{ id: "emblem", label: "Cap emblem", seg: "mario", at: 0x1890, w: 32, h: 32 }],   // RGBA16 pictures in a segment
   tints: [{ id: "hair", slot: "hair", textures: ["moustache"], pick: "opaque" },  // pictures that follow a colour slot,
           { id: "eyes", label: "Eyes", textures: ["eyes"], pick: "blue" }],      // or get a colour row of their own (page only)
+  abilities: [                                                  // code changes: ROM offsets of instructions whose low 16 bits change
+    { id: "jump", label: "Jump height", kind: "choice", default: "normal",
+      options: [{ id: "higher", label: "Higher", scale: 1.1 }],
+      floats: [{ at: 0xD734, base: 42 }] },                        // a lui loading a float: the top half of base × scale (÷ with divide: true)
+    { id: "lives", kind: "number", default: 4, min: 1, max: 99, ints: [{ at: 0x10018 }] },        // an addiu/li immediate
+    { id: "endless", kind: "toggle", default: false, ints: [{ at: 0x14CA4, on: 0, off: 0xFFFF }] } ],
   preview: { segments: { "04": "mario", "17": 0x1279B0 },         // segment number -> a profile segment id, or a raw ROM offset
              geo: 0x17002CE0,                                     // the geo layout to draw (segmented address)
              anim: { table: 0x4EC000, index: 0xC3, frame: 0 } },  // the pose: an animation table entry and frame
@@ -93,6 +99,7 @@ window.N64_PROFILES.push({
 
 - **Colours are Lights1 structs.** 3D models are shaded, not palette-indexed: each part has an ambient ("shadow") colour and a light ("main") colour, each stored twice (`at`+0/+4 and `at`+8/+12).
 - **Building never recompresses.** An edited segment is unpacked, patched and stored raw at `to`; its `LOAD_MIO0` command (`0x18`) becomes `LOAD_RAW` (`0x17`) with the new start and end. The boot checksum (CIC-6102, over 0x1000–0x101000) is recomputed. With no edits the build is the original ROM.
+- **Abilities are measured, not assumed.** `dev/n64harness` runs the ROM on libmupen64plus with scripted controller input and prints RAM every frame (`run.py` wraps it). `test_sm64.py` drives Mario into the castle grounds and measures jump height, air time, run speed and lives on builds made by the page's own code. Find the instruction in the decomp, search the code for it (ROM 0x1000 = RAM 0x80246000), patch, measure.
 - **Find offsets in the decompilation.** Where a game has one (n64decomp, zeldaret), its asset sources say what each struct is, and its build proves the offsets. Link it from the profile; don't copy from it.
 
 ## NES profiles (`nes-sprite-profile/1`)

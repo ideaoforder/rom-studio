@@ -13,7 +13,7 @@ const el = (tag, attrs = {}, ...kids) => {
   return e;
 };
 const STORE = "rom-studio-n64-v1";
-const S = { P: null, rom: null, segs: null, model: null, colors: {}, textures: {}, tints: {}, ownShades: false, undo: [], redo: [], name: "", view: { yaw: -0.5, pitch: 0.12 },
+const S = { P: null, rom: null, segs: null, model: null, colors: {}, textures: {}, tints: {}, abilities: {}, ownShades: false, undo: [], redo: [], name: "", view: { yaw: -0.5, pitch: 0.12 },
   tab: "colours", tex: 0, mode: "normal", models: {}, tool: "pen", size: 1, mirror: false, ink: 0xF801 /* red, drawn */ };
 
 // ------------------------------------------------------------------ model
@@ -71,15 +71,15 @@ function withTints(fn) { // run a colour change; pictures that follow a colour s
 }
 
 // ------------------------------------------------------------------ undo / persistence
-const snap = () => JSON.stringify({ colors: S.colors, textures: S.textures, tints: S.tints });
+const snap = () => JSON.stringify({ colors: S.colors, textures: S.textures, tints: S.tints, abilities: S.abilities });
 function checkpoint() { S.undo.push(snap()); if (S.undo.length > 100) S.undo.shift(); S.redo = []; updButtons(); }
-function restoreSnap(s) { const o = JSON.parse(s); S.colors = o.colors; S.textures = o.textures || {}; S.tints = o.tints || {}; }
+function restoreSnap(s) { const o = JSON.parse(s); S.colors = o.colors; S.textures = o.textures || {}; S.tints = o.tints || {}; S.abilities = o.abilities || {}; }
 function undo() { if (!S.undo.length) return; S.redo.push(snap()); restoreSnap(S.undo.pop()); changed(); }
 function redo() { if (!S.redo.length) return; S.undo.push(snap()); restoreSnap(S.redo.pop()); changed(); }
 function persist() {
   saveCurrent();
   if (!S.P) return;
-  try { localStorage.setItem(STORE, JSON.stringify({ game: S.P.id, name: S.name, colors: S.colors, textures: S.textures, tints: S.tints })); } catch (e) { /* private mode: no autosave */ }
+  try { localStorage.setItem(STORE, JSON.stringify({ game: S.P.id, name: S.name, colors: S.colors, textures: S.textures, tints: S.tints, abilities: S.abilities })); } catch (e) { /* private mode: no autosave */ }
 }
 // N64 ROMs are too big for localStorage, so the ROM itself is kept in IndexedDB (this site's own, never uploaded).
 function romDb(mode, fn) {
@@ -108,7 +108,7 @@ function useRom(rom, state) {
   S.P = P; S.rom = rom; S.segs = N64Rom.decodeSegments(P, rom); S.models = {}; S.mode = "normal"; S.model = null;
   setMode("normal");
   refMemo.clear(); origWords.clear(); S.charId = null;
-  if (state?.asNew) { setupChars(null); loadChar(addChar({ name: state.name || "From a project", colors: state.colors, pictures: state.textures, tints: state.tints }, false)); }
+  if (state?.asNew) { setupChars(null); loadChar(addChar({ name: state.name || "From a project", colors: state.colors, pictures: state.textures, tints: state.tints, abilities: state.abilities }, false)); }
   else setupChars(state);
   $("#romChip").textContent = P.game; $("#romChip").className = "chip ok";
   $("#welcome").hidden = true; persist(); keepRom(rom); updButtons(); render(); return true;
@@ -160,7 +160,7 @@ async function openProject(file) {
 }
 function startOver() {
   if (!S.P) return;
-  checkpoint(); S.colors = {}; S.textures = {}; S.tints = {}; changed();
+  checkpoint(); S.colors = {}; S.textures = {}; S.tints = {}; S.abilities = {}; changed();
   toast(`${S.name} is back to the game's look. Undo brings your work back.`);
 }
 
@@ -174,8 +174,8 @@ function download() {
 function doDownload() {
   const base = fileSafe($("#dlName").value) || "rom-hack"; S.name = $("#dlName").value.trim(); persist();
   let out;
-  try { out = N64Rom.build(S.P, S.rom, { colors: S.colors, textures: S.textures }, S.segs); } catch (e) { toast(e.message); return; }
-  const enc = new TextEncoder(), state = { colors: S.colors, textures: S.textures, tints: S.tints }; // tints: for reopening only
+  try { out = N64Rom.build(S.P, S.rom, { colors: S.colors, textures: S.textures, abilities: S.abilities }, S.segs); } catch (e) { toast(e.message); return; }
+  const enc = new TextEncoder(), state = { colors: S.colors, textures: S.textures, tints: S.tints, abilities: S.abilities }; // tints: for reopening only
   const cfg = { format: "rom-studio-n64/1", game: S.P.id, name: S.name, original: "original.z64", profile: "profile.json", output: `${base}.z64`, state };
   const blob = zip([
     { name: "config.json", data: enc.encode(JSON.stringify(cfg, null, 1)) },
@@ -193,23 +193,24 @@ function render() {
   if (S.P) renderChars();
   $("#viewArt").hidden = !S.P; if (!S.P) return;
   document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.tab === S.tab)));
-  $("#tabPictures").hidden = !texDefs().length;
-  $("#viewColours").hidden = S.tab !== "colours"; $("#viewPictures").hidden = S.tab !== "pictures";
+  $("#tabPictures").hidden = !texDefs().length; $("#tabAbilities").hidden = !abilityDefs().length;
+  $("#viewColours").hidden = S.tab !== "colours"; $("#viewPictures").hidden = S.tab !== "pictures"; $("#viewAbilities").hidden = S.tab !== "abilities";
   $("#ownShades").checked = S.ownShades;
-  if (S.tab === "colours") { renderPresets(); renderSlots(); } else renderPictures();
+  if (S.tab === "colours") { renderPresets(); renderSlots(); } else if (S.tab === "pictures") renderPictures(); else renderAbilities();
   renderMario();
 }
 function renderPresets() {
   const box = $("#presets"); box.replaceChildren(el("span", { class: "label" }, "Start from"));
   const dots = main => el("span", { class: "dots" }, ...S.P.colors.slice(0, 2).map(c => el("i", { style: `background:${toCss(main(c))}` })));
   for (const [name, mains] of Object.entries(S.P.presets || {}))
-    box.append(el("button", { type: "button", class: "btn", onclick: () => applyPreset(name, mains) }, dots(c => mains[c.id] || orig(c).main), name));
+    box.append(el("button", { type: "button", class: "btn", title: mains.abilities ? "Colours and abilities" : "Colours", onclick: () => applyPreset(name, mains) }, dots(c => mains[c.id] || orig(c).main), name, mains.abilities ? el("small", { class: "plus" }, "+ abilities") : null));
 }
 
 // ------------------------------------------------------------------ characters
 // A character is the thing you make: a name, colours and pictures. Everything you change goes into the current one
 // (saved on this device as you go); a character downloads as .json and opens back in.
-//   {format: "rom-studio-n64-character/1", game, name, colors: {slot: {main, shade}}, pictures: {id: RGBA16 hex}, tints: {eyes}}
+//   {format: "rom-studio-n64-character/1", game, name, colors: {slot: {main, shade}}, pictures: {id: RGBA16 hex}, tints: {eyes},
+//    abilities: {id: value} (only ones that aren't the game's own)}
 // `pictures` holds every picture that differs from the game's; `tints` only remembers the eye colour picker.
 const CHARS = "rom-studio-n64-characters", CHAR_FORMAT = "rom-studio-n64-character/1";
 const OLD_PALS = "rom-studio-n64-palettes"; // saved looks from before characters: moved in once
@@ -234,13 +235,13 @@ function uniqueName(base) { const names = new Set(myChars().map(c => c.name.toLo
 function saveCurrent() {
   if (!S.P || !S.charId) return;
   const st = charStore(), c = st.list.find(x => x.id === S.charId); if (!c) return;
-  Object.assign(c, { name: S.name || c.name, colors: S.colors, pictures: S.textures, tints: S.tints, at: new Date().toISOString() });
+  Object.assign(c, { name: S.name || c.name, colors: S.colors, pictures: S.textures, tints: S.tints, abilities: S.abilities, at: new Date().toISOString() });
   st.current[S.P.id] = S.charId;
   if (!keepStore(st) && !saveCurrent.warned) { saveCurrent.warned = true; toast("This browser won't keep characters (private mode, or full). Download them to keep them."); }
 }
 function loadChar(c) {
   S.charId = c.id; S.name = c.name; S.undo = []; S.redo = [];
-  S.colors = {}; S.textures = {}; S.tints = {};
+  S.colors = {}; S.textures = {}; S.tints = {}; S.abilities = cleanAbilities(c.abilities);
   if (c.pictures) {
     for (const k of S.P.colors) if (c.colors[k.id]) setSlot(k, c.colors[k.id]);
     S.tints = { ...(c.tints || {}) };
@@ -252,7 +253,7 @@ function loadChar(c) {
 }
 function addChar(c, select = true) {
   const copy = x => JSON.parse(JSON.stringify(x || {}));
-  const st = charStore(), rec = { id: newId(), game: S.P.id, name: uniqueName(c.name || "My character"), colors: copy(c.colors), pictures: c.pictures === null ? null : copy(c.pictures), tints: copy(c.tints), at: new Date().toISOString() };
+  const st = charStore(), rec = { id: newId(), game: S.P.id, name: uniqueName(c.name || "My character"), colors: copy(c.colors), pictures: c.pictures === null ? null : copy(c.pictures), tints: copy(c.tints), abilities: copy(c.abilities), at: new Date().toISOString() };
   st.list.push(rec); keepStore(st);
   if (select) switchChar(rec.id);
   return rec;
@@ -270,12 +271,12 @@ function setupChars(state) {
   if (!c && !work) c = mine[mine.length - 1]; // no current one yet, nothing in progress: the newest
   if (!c) { // first time with characters: what's in progress becomes one
     if (state?.name && mine.some(x => x.name.toLowerCase() === state.name.toLowerCase())) state = { ...state, name: `${state.name} (in progress)` };
-    c = { id: newId(), game: S.P.id, name: state?.name || "My Mario", colors: state?.colors || {}, pictures: state?.textures || {}, tints: state?.tints || {}, at: new Date().toISOString() };
+    c = { id: newId(), game: S.P.id, name: state?.name || "My Mario", colors: state?.colors || {}, pictures: state?.textures || {}, tints: state?.tints || {}, abilities: state?.abilities || {}, at: new Date().toISOString() };
     st.list.push(c); st.current[S.P.id] = c.id; keepStore(st);
   }
   loadChar(c);
 }
-function charJson(c) { return { format: CHAR_FORMAT, game: c.game, name: c.name, colors: c.colors, pictures: c.pictures || {}, tints: c.tints || {} }; }
+function charJson(c) { return { format: CHAR_FORMAT, game: c.game, name: c.name, colors: c.colors, pictures: c.pictures || {}, tints: c.tints || {}, abilities: c.abilities || {} }; }
 function downloadChar() {
   saveCurrent(); const c = charStore().list.find(x => x.id === S.charId); if (!c) return;
   const blob = new Blob([JSON.stringify(charJson(c), null, 1)], { type: "application/json" });
@@ -290,7 +291,7 @@ function readChar(o) {
   for (const td of tintDefs()) if (!td.slot && hex.test((o.tints || {})[td.id] || "")) tints[td.id] = o.tints[td.id].toUpperCase();
   let pictures = null;
   if (src) { pictures = {}; for (const t of texDefs()) { const h = src[t.id]; if (typeof h === "string" && h.length === t.w * t.h * 4 && /^[0-9A-F]+$/i.test(h)) pictures[t.id] = h.toUpperCase(); } }
-  return { name: String(o.name || "Character").slice(0, 40), colors, pictures, tints };
+  return { name: String(o.name || "Character").slice(0, 40), colors, pictures, tints, abilities: cleanAbilities(o.abilities) };
 }
 async function openChars(files) {
   let last = null;
@@ -321,7 +322,8 @@ function renderChars() {
 function applyPreset(name, mains) {
   checkpoint();
   withTints(() => { S.colors = {}; for (const c of S.P.colors) if (mains[c.id]) setSlot(c, { main: mains[c.id], shade: N64Rom.halfOf(mains[c.id]) }); });
-  changed(); toast(`${name} colours`);
+  S.abilities = cleanAbilities(mains.abilities); // a preset is the whole starting point: its abilities, or the game's own
+  changed(); toast(mains.abilities ? `${name}: colours and abilities` : `${name} colours`);
 }
 function renderSlots() {
   const box = $("#slots"); box.replaceChildren();
@@ -410,6 +412,45 @@ function commit(c, v) {
   const was = before ?? snap(); before = null;
   withTints(() => setSlot(c, v)); if (snap() === was) return render();
   S.undo.push(was); if (S.undo.length > 100) S.undo.shift(); S.redo = []; changed();
+}
+
+// ------------------------------------------------------------------ abilities
+// S.abilities keeps only what differs from the game; anything unknown or out of range is dropped.
+const abilityDefs = () => S.P.abilities || [];
+function cleanAbilities(o) {
+  const out = {};
+  for (const a of abilityDefs()) {
+    let v = (o || {})[a.id]; if (v == null) continue;
+    if (a.kind === "choice" && !a.options.some(x => x.id === v)) continue;
+    if (a.kind === "number") { v = Math.round(+v); if (!(v >= a.min && v <= a.max)) continue; }
+    if (a.kind === "toggle") v = !!v;
+    if (v !== a.default) out[a.id] = v;
+  }
+  return out;
+}
+const abilityOf = a => S.abilities[a.id] ?? a.default;
+function setAbility(a, v) { checkpoint(); S.abilities = cleanAbilities({ ...S.abilities, [a.id]: v }); changed(); }
+function renderAbilities() {
+  const box = $("#abilityRows"); box.replaceChildren();
+  for (const a of abilityDefs()) {
+    const v = abilityOf(a), edited = a.id in S.abilities;
+    let control, hint = "";
+    if (a.kind === "choice") {
+      control = el("div", { class: "seg", role: "group", "aria-label": a.label }, ...a.options.map(o => el("button", { type: "button", "aria-pressed": String(o.id === v), onclick: () => setAbility(a, o.id) }, o.label)));
+      hint = a.options.find(o => o.id === v)?.hint || "";
+    } else if (a.kind === "number") {
+      const n = el("input", { type: "number", min: a.min, max: a.max, step: 1, value: v, "aria-label": a.label, class: "num" });
+      n.addEventListener("change", e => { const x = Math.round(+e.target.value); if (x >= a.min && x <= a.max) setAbility(a, x); else e.target.value = abilityOf(a); });
+      control = el("div", { class: "stepper" },
+        el("button", { type: "button", class: "btn", "aria-label": "fewer", disabled: v <= a.min, onclick: () => setAbility(a, v - 1) }, "−"), n,
+        el("button", { type: "button", class: "btn", "aria-label": "more", disabled: v >= a.max, onclick: () => setAbility(a, v + 1) }, "+"));
+    } else {
+      const c = el("input", { type: "checkbox", "aria-label": a.label }); c.checked = !!v;
+      c.addEventListener("change", e => setAbility(a, e.target.checked));
+      control = el("label", { class: "own" }, c, v ? "On" : "Off");
+    }
+    box.append(el("div", { class: "ability" + (edited ? " edited" : "") }, el("span", { class: "name" }, a.label), control, el("span", { class: "hint" }, hint)));
+  }
 }
 
 // ------------------------------------------------------------------ pictures
@@ -518,7 +559,7 @@ function init() {
   $("#ownShades").onchange = e => { S.ownShades = e.target.checked; render(); };
   $("#charName").addEventListener("input", e => { S.name = e.target.value.slice(0, 40) || S.name; persist(); const b = $("#chars .char[aria-pressed=true] .nm"); if (b) b.textContent = S.name; $("#previewName").textContent = S.name; });
   $("#charName").addEventListener("change", e => { if (!e.target.value.trim()) e.target.value = S.name; });
-  $("#btnCharCopy").onclick = () => { saveCurrent(); addChar({ name: `${S.name} copy`, colors: S.colors, pictures: S.textures, tints: S.tints }); toast("Copied. Change the copy all you like."); };
+  $("#btnCharCopy").onclick = () => { saveCurrent(); addChar({ name: `${S.name} copy`, colors: S.colors, pictures: S.textures, tints: S.tints, abilities: S.abilities }); toast("Copied. Change the copy all you like."); };
   $("#btnCharDown").onclick = downloadChar;
   $("#btnCharOpen").onclick = () => $("#fChar").click();
   $("#fChar").onchange = async e => { const fs = [...e.target.files]; if (fs.length && S.P) await openChars(fs); e.target.value = ""; };

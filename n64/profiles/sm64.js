@@ -36,6 +36,29 @@ window.N64_PROFILES.push({
     { id: "wing_tip", label: "Wing cap: wing tip", seg: "mario", at: 0x9090, w: 32, h: 64, mode: "wing" },
     { id: "metal", label: "Metal cap: shine", seg: "mario", at: 0x0090, w: 64, h: 32, mode: "metal" },
   ],
+  // Abilities: changes to the game's code (the main code segment: ROM 0x1000 = RAM 0x80246000). `at` = ROM offset of
+  // an instruction whose low 16 bits get rewritten: "float" = a `lui` loading a float constant's top half (base × the
+  // option's scale, or ÷ with `divide`); "int" = an `addiu`/`li` immediate. Each was measured in the running game
+  // (dev/test_sm64.py, through dev/n64harness). Jump with A held: normal 242 units / 21 frames in the air, Higher 291 / 24,
+  // Super high 371 / 27; Floaty 315 / 28, Moon 462 / 42. Top running speed after 2 s: 32.3, Fast 40.3, Super fast 48.2.
+  abilities: [
+    { id: "jump", label: "Jump height", kind: "choice", default: "normal",
+      options: [{ id: "normal", label: "Normal", scale: 1 }, { id: "higher", label: "Higher", scale: 1.1, hint: "about a fifth higher" }, { id: "super", label: "Super high", scale: 1.25, hint: "about half again as high" }],
+      // set_mario_action_airborne: jump 42, double jump 52, triple jump 69, backflip / wall kick / side flip 62
+      floats: [{ at: 0xD734, base: 42 }, { at: 0xD610, base: 52 }, { at: 0xD678, base: 69 }, { at: 0xD660, base: 62 }, { at: 0xD764, base: 62 }, { at: 0xD7B4, base: 62 }] },
+    { id: "gravity", label: "Falling", kind: "choice", default: "normal",
+      options: [{ id: "normal", label: "Normal", scale: 1 }, { id: "floaty", label: "Floaty", scale: 0.75, hint: "slower falls, longer jumps" }, { id: "moon", label: "Moon", scale: 0.5, hint: "very floaty, very high" }],
+      floats: [{ at: 0x1199C, base: 4 }] }, // apply_gravity, the usual case: vel[1] -= 4.0
+    { id: "speed", label: "Running", kind: "choice", default: "normal",
+      options: [{ id: "normal", label: "Normal", scale: 1 }, { id: "fast", label: "Fast", scale: 1.25, hint: "a quarter faster" }, { id: "super", label: "Super fast", scale: 1.5, hint: "half again as fast" }],
+      // update_walking_speed: top speed 32, the 48 limit, and the 43 in "speed += 1.1 - speed / 43" (without it, speeding
+      // up stalls near 47); update_mario_joystick_inputs: stick / 2.0 (the stick alone tops out at 32)
+      floats: [{ at: 0x20280, base: 32 }, { at: 0x203CC, base: 48 }, { at: 0x203E8, base: 48 }, { at: 0x20364, base: 43 }, { at: 0xE9AC, base: 2, divide: true }] },
+    { id: "lives", label: "Lives at the start", kind: "number", default: 4, min: 1, max: 99,
+      ints: [{ at: 0x10018 }] }, // init_mario_from_save_file: numLives = 4
+    { id: "endless", label: "Never run out of lives", kind: "toggle", default: false,
+      ints: [{ at: 0x14CA4, on: 0, off: 0xFFFF }, { at: 0x14D34, on: 0, off: 0xFFFF }, { at: 0x14DC0, on: 0, off: 0xFFFF }, { at: 0x14F78, on: 0, off: 0xFFFF }] }, // the four numLives-- (addiu -1 -> +0)
+  ],
   // Colours that live in pictures. `slot`: the pictures follow that colour slot (the moustache and sideburns are their
   // own pictures, but should match the hair). Otherwise the tint gets its own row (eye colour). `pick` says which
   // pixels change: "opaque" = all drawn ones, "blue" = the irises. Each picture's commonest such colour becomes the
@@ -53,7 +76,7 @@ window.N64_PROFILES.push({
   // main colours; shades are half of each (as in the game)
   presets: {
     "Original": {},
-    "Green (Luigi)": { cap: "00A000", overalls: "0000A0" },
+    "Green (Luigi)": { cap: "00A000", overalls: "0000A0", abilities: { jump: "higher", gravity: "floaty" } },
     "Yellow & purple (Wario)": { cap: "FFE000", overalls: "8000B0", shoes: "008000" },
     "Purple & black (Waluigi)": { cap: "7000C0", overalls: "303030", shoes: "F08000" },
     "Fire": { cap: "FFFFFF", overalls: "FF0000" },
