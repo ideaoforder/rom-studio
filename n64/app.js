@@ -210,7 +210,9 @@ function renderPresets() {
 }
 
 // ------------------------------------------------------------------ palettes: a look you can save, share and reuse
-// {format, game, name, colors: {slot: {main, shade}} for every slot, tints: {id: "RRGGBB"}}. Pictures aren't included.
+// {format, game, name, colors: {slot: {main, shade}} for every slot, tints: {id: "RRGGBB"}, textures: {id: RGBA16 hex}}.
+// `textures` holds every picture that differs from the game's (painted, or tinted by the hair/eye colour); a palette
+// without it (saved before pictures were included) only sets colours, and the tints redo the pictures.
 const PALS = "rom-studio-n64-palettes", PAL_FORMAT = "rom-studio-n64-palette/1";
 function allPalettes() { try { return JSON.parse(localStorage.getItem(PALS) || "[]"); } catch (e) { return []; } }
 const myPalettes = () => allPalettes().filter(p => p.game === S.P.id);
@@ -218,7 +220,8 @@ function keepPalettes(list) { try { localStorage.setItem(PALS, JSON.stringify(li
 function currentPalette(name) {
   return { format: PAL_FORMAT, game: S.P.id, name, at: new Date().toISOString(),
     colors: Object.fromEntries(S.P.colors.map(c => [c.id, cur(c)])),
-    tints: Object.fromEntries(tintDefs().filter(td => !td.slot && S.tints[td.id]).map(td => [td.id, S.tints[td.id]])) };
+    tints: Object.fromEntries(tintDefs().filter(td => !td.slot && S.tints[td.id]).map(td => [td.id, S.tints[td.id]])),
+    textures: { ...S.textures } };
 }
 function savePalette(name) {
   name = name.trim(); if (!name) return;
@@ -239,10 +242,21 @@ function readPalette(o) { // checks it's for this game and keeps only colours th
   const hex = /^[0-9A-F]{6}$/i, colors = {}, tints = {};
   for (const c of S.P.colors) { const v = (o.colors || {})[c.id]; if (v && hex.test(v.main) && hex.test(v.shade)) colors[c.id] = { main: v.main.toUpperCase(), shade: v.shade.toUpperCase() }; }
   for (const td of tintDefs()) if (!td.slot && hex.test((o.tints || {})[td.id] || "")) tints[td.id] = o.tints[td.id].toUpperCase();
-  return { format: PAL_FORMAT, game: o.game, name: String(o.name || "Palette").slice(0, 40), at: o.at || new Date().toISOString(), colors, tints };
+  const p = { format: PAL_FORMAT, game: o.game, name: String(o.name || "Palette").slice(0, 40), at: o.at || new Date().toISOString(), colors, tints };
+  if (o.textures) {
+    p.textures = {};
+    for (const t of texDefs()) { const h = o.textures[t.id]; if (typeof h === "string" && h.length === t.w * t.h * 4 && /^[0-9A-F]+$/i.test(h)) p.textures[t.id] = h.toUpperCase(); }
+  }
+  return p;
 }
 function applyPalette(p) {
   checkpoint();
+  if (p.textures) { // the whole look, pictures and all
+    S.colors = {}; for (const c of S.P.colors) if (p.colors[c.id]) setSlot(c, p.colors[c.id]);
+    S.tints = { ...(p.tints || {}) }; S.textures = {};
+    for (const t of texDefs()) if (p.textures[t.id]) { words(t); setWords(t, N64Rom.hexWords(p.textures[t.id])); }
+    changed(); toast(`${p.name}`); return;
+  }
   withTints(() => { S.colors = {}; for (const c of S.P.colors) if (p.colors[c.id]) setSlot(c, p.colors[c.id]); });
   for (const td of tintDefs().filter(x => !x.slot)) {
     const from = S.tints[td.id] || null, to = (p.tints || {})[td.id] || null;

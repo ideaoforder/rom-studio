@@ -94,9 +94,9 @@
         <div class="presets" id="presets"></div>
         <div class="presets">
           <span class="label">Mine</span>
-          <button class="btn" type="button" id="btnPalSave">Save these colours…</button>
-          <button class="btn" type="button" id="btnPalDown" title="A small .json file you can keep or share">Download colours</button>
-          <button class="btn" type="button" id="btnPalOpen" title="Add .json palettes to the Try row">Open colours…</button>
+          <button class="btn" type="button" id="btnPalSave" title="Colours and pictures">Save this look…</button>
+          <button class="btn" type="button" id="btnPalDown" title="A small .json file you can keep or share">Download this look</button>
+          <button class="btn" type="button" id="btnPalOpen" title="Add saved looks (.json) to the Try row">Open looks…</button>
           <input type="file" id="fPal" accept=".json,application/json" multiple hidden>
         </div>
         <div id="slots"></div>
@@ -154,10 +154,10 @@
 </dialog>
 <dialog id="palDlg">
   <form method="dialog">
-    <h2 style="margin-top:0">Save these colours</h2>
+    <h2 style="margin-top:0">Save this look</h2>
     <label class="label" for="palName">Name</label>
     <input type="text" id="palName" autocomplete="off" maxlength="40" placeholder="e.g. Ice Mario" required>
-    <p class="hint">It joins the Try row on this device. Download it to keep it or share it.</p>
+    <p class="hint">Saves the colours and any pictures you've painted. It joins the Try row on this device; download it to keep it or share it.</p>
     <p style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:0">
       <button class="btn" value="cancel" formnovalidate>Cancel</button>
       <button class="btn primary" value="ok">Save</button>
