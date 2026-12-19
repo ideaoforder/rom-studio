@@ -77,6 +77,7 @@ function restoreSnap(s) { const o = JSON.parse(s); S.colors = o.colors; S.textur
 function undo() { if (!S.undo.length) return; S.redo.push(snap()); restoreSnap(S.undo.pop()); changed(); }
 function redo() { if (!S.redo.length) return; S.undo.push(snap()); restoreSnap(S.redo.pop()); changed(); }
 function persist() {
+  saveCurrent();
   if (!S.P) return;
   try { localStorage.setItem(STORE, JSON.stringify({ game: S.P.id, name: S.name, colors: S.colors, textures: S.textures, tints: S.tints })); } catch (e) { /* private mode: no autosave */ }
 }
@@ -106,7 +107,9 @@ function useRom(rom, state) {
   if (!P) return false;
   S.P = P; S.rom = rom; S.segs = N64Rom.decodeSegments(P, rom); S.models = {}; S.mode = "normal"; S.model = null;
   setMode("normal");
-  S.colors = state?.colors || {}; S.textures = state?.textures || {}; S.tints = state?.tints || {}; refMemo.clear(); S.name = state?.name || ""; S.undo = []; S.redo = []; origWords.clear();
+  refMemo.clear(); origWords.clear(); S.charId = null;
+  if (state?.asNew) { setupChars(null); loadChar(addChar({ name: state.name || "From a project", colors: state.colors, pictures: state.textures, tints: state.tints }, false)); }
+  else setupChars(state);
   $("#romChip").textContent = P.game; $("#romChip").className = "chip ok";
   $("#welcome").hidden = true; persist(); keepRom(rom); updButtons(); render(); return true;
 }
@@ -145,26 +148,26 @@ async function openProject(file) {
     if (/\.json$/i.test(file.name)) {
       const o = JSON.parse(new TextDecoder().decode(buf));
       if (!S.rom) { toast("Open the ROM first, then the backup."); return; }
-      if (isPalette(o)) return openPalettes([file]);
+      if (isCharFile(o)) return openChars([file]);
       checkpoint(); S.colors = o.state?.colors || o.colors || {}; S.textures = o.state?.textures || o.textures || {}; S.tints = o.state?.tints || o.tints || {}; changed(); return;
     }
     const z = await unzip(buf), cfg = JSON.parse(new TextDecoder().decode(z["config.json"]));
     const got = z[cfg.original] ? N64Rom.normalize(z[cfg.original]) : S.rom && { rom: S.rom };
     if (!got) { toast("This project has no ROM inside. Open the ROM first, then the project."); return; }
-    if (useRom(got.rom, { ...cfg.state, name: cfg.name })) toast(`Opened ${cfg.name || "project"}`);
+    if (useRom(got.rom, { ...cfg.state, name: cfg.name, asNew: true })) toast(`Opened ${cfg.name || "project"} as a character`);
     else toast("That project is for a ROM ROM Studio doesn't know.");
   } catch (e) { console.error(e); toast("Couldn't read that project: " + e.message); }
 }
 function startOver() {
   if (!S.P) return;
-  checkpoint(); S.colors = {}; S.textures = {}; S.tints = {}; S.name = ""; changed();
-  toast("Started over. Undo brings your work back.");
+  checkpoint(); S.colors = {}; S.textures = {}; S.tints = {}; changed();
+  toast(`${S.name} is back to the game's look. Undo brings your work back.`);
 }
 
 // ------------------------------------------------------------------ download
 const fileSafe = s => s.trim().replace(/[^\w\- ]+/g, "").replace(/\s+/g, "-").toLowerCase().slice(0, 60);
 function download() {
-  $("#dlName").value = S.name || `${S.P.id}-hack`;
+  $("#dlName").value = S.name || `${S.P.id}-hack`; // the character's name; changing it here renames the character
   const prev = () => { const b = fileSafe($("#dlName").value) || "rom-hack"; $("#dlFiles").textContent = `${b}.zip · inside: ${b}.z64 (play this), ${b}.ips, your project files and the original ROM`; };
   $("#dlName").oninput = prev; prev(); $("#dlDlg").showModal();
 }
@@ -187,6 +190,7 @@ function doDownload() {
 
 // ------------------------------------------------------------------ rendering
 function render() {
+  if (S.P) renderChars();
   $("#viewArt").hidden = !S.P; if (!S.P) return;
   document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.tab === S.tab)));
   $("#tabPictures").hidden = !texDefs().length;
@@ -196,87 +200,123 @@ function render() {
   renderMario();
 }
 function renderPresets() {
-  const box = $("#presets"); box.replaceChildren(el("span", { class: "label" }, "Try"));
+  const box = $("#presets"); box.replaceChildren(el("span", { class: "label" }, "Start from"));
   const dots = main => el("span", { class: "dots" }, ...S.P.colors.slice(0, 2).map(c => el("i", { style: `background:${toCss(main(c))}` })));
   for (const [name, mains] of Object.entries(S.P.presets || {}))
     box.append(el("button", { type: "button", class: "btn", onclick: () => applyPreset(name, mains) }, dots(c => mains[c.id] || orig(c).main), name));
-  // your saved palettes, after the game's
-  for (const p of myPalettes()) {
-    box.append(el("span", { class: "mine" },
-      el("button", { type: "button", class: "btn", title: `Saved ${new Date(p.at).toLocaleDateString()}`, onclick: () => applyPalette(p) }, dots(c => (p.colors[c.id] || orig(c)).main), p.name),
-      el("button", { type: "button", class: "btn x", title: `Download "${p.name}"`, "aria-label": `Download ${p.name}`, onclick: () => downloadPalette(p) }, "⬇"),
-      el("button", { type: "button", class: "btn x", title: `Forget "${p.name}"`, "aria-label": `Delete ${p.name}`, onclick: () => deletePalette(p) }, "×")));
-  }
 }
 
-// ------------------------------------------------------------------ palettes: a look you can save, share and reuse
-// {format, game, name, colors: {slot: {main, shade}} for every slot, tints: {id: "RRGGBB"}, textures: {id: RGBA16 hex}}.
-// `textures` holds every picture that differs from the game's (painted, or tinted by the hair/eye colour); a palette
-// without it (saved before pictures were included) only sets colours, and the tints redo the pictures.
-const PALS = "rom-studio-n64-palettes", PAL_FORMAT = "rom-studio-n64-palette/1";
-function allPalettes() { try { return JSON.parse(localStorage.getItem(PALS) || "[]"); } catch (e) { return []; } }
-const myPalettes = () => allPalettes().filter(p => p.game === S.P.id);
-function keepPalettes(list) { try { localStorage.setItem(PALS, JSON.stringify(list)); return true; } catch (e) { toast("This browser won't keep palettes (private mode?). Download it instead."); return false; } }
-function currentPalette(name) {
-  return { format: PAL_FORMAT, game: S.P.id, name, at: new Date().toISOString(),
-    colors: Object.fromEntries(S.P.colors.map(c => [c.id, cur(c)])),
-    tints: Object.fromEntries(tintDefs().filter(td => !td.slot && S.tints[td.id]).map(td => [td.id, S.tints[td.id]])),
-    textures: { ...S.textures } };
+// ------------------------------------------------------------------ characters
+// A character is the thing you make: a name, colours and pictures. Everything you change goes into the current one
+// (saved on this device as you go); a character downloads as .json and opens back in.
+//   {format: "rom-studio-n64-character/1", game, name, colors: {slot: {main, shade}}, pictures: {id: RGBA16 hex}, tints: {eyes}}
+// `pictures` holds every picture that differs from the game's; `tints` only remembers the eye colour picker.
+const CHARS = "rom-studio-n64-characters", CHAR_FORMAT = "rom-studio-n64-character/1";
+const OLD_PALS = "rom-studio-n64-palettes"; // saved looks from before characters: moved in once
+function charStore() {
+  let st; try { st = JSON.parse(localStorage.getItem(CHARS) || "null"); } catch (e) { st = null; }
+  st = st && Array.isArray(st.list) ? st : { list: [], current: {} };
+  try {
+    const old = JSON.parse(localStorage.getItem(OLD_PALS) || "null");
+    if (Array.isArray(old)) {
+      for (const p of old) st.list.push({ id: newId(), game: p.game, name: p.name, colors: p.colors || {}, pictures: p.textures || null, tints: p.tints || {}, at: p.at });
+      localStorage.setItem(CHARS, JSON.stringify(st)); localStorage.removeItem(OLD_PALS);
+    }
+  } catch (e) { /* keep going without them */ }
+  return st;
 }
-function savePalette(name) {
-  name = name.trim(); if (!name) return;
-  const list = allPalettes().filter(p => !(p.game === S.P.id && p.name.toLowerCase() === name.toLowerCase()));
-  if (keepPalettes([...list, currentPalette(name)])) { render(); toast(`Saved "${name}". It's in the Try row.`); }
+function keepStore(st) { try { localStorage.setItem(CHARS, JSON.stringify(st)); return true; } catch (e) { return false; } }
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const myChars = () => charStore().list.filter(c => c.game === S.P.id);
+function uniqueName(base) { const names = new Set(myChars().map(c => c.name.toLowerCase())); let n = base, i = 2; while (names.has(n.toLowerCase())) n = `${base} ${i++}`; return n; }
+// S <-> the stored character. A character saved before pictures were part of it (pictures: null) gets its pictures
+// from the tints, so its moustache and eyes still match.
+function saveCurrent() {
+  if (!S.P || !S.charId) return;
+  const st = charStore(), c = st.list.find(x => x.id === S.charId); if (!c) return;
+  Object.assign(c, { name: S.name || c.name, colors: S.colors, pictures: S.textures, tints: S.tints, at: new Date().toISOString() });
+  st.current[S.P.id] = S.charId;
+  if (!keepStore(st) && !saveCurrent.warned) { saveCurrent.warned = true; toast("This browser won't keep characters (private mode, or full). Download them to keep them."); }
 }
-function deletePalette(p) {
-  if (!confirm(`Forget the palette "${p.name}"? (Your Mario keeps his colours.)`)) return;
-  keepPalettes(allPalettes().filter(q => !(q.game === p.game && q.name === p.name))); render();
+function loadChar(c) {
+  S.charId = c.id; S.name = c.name; S.undo = []; S.redo = [];
+  S.colors = {}; S.textures = {}; S.tints = {};
+  if (c.pictures) {
+    for (const k of S.P.colors) if (c.colors[k.id]) setSlot(k, c.colors[k.id]);
+    S.tints = { ...(c.tints || {}) };
+    for (const t of texDefs()) if (c.pictures[t.id]) { words(t); setWords(t, N64Rom.hexWords(c.pictures[t.id])); }
+  } else {
+    withTints(() => { for (const k of S.P.colors) if (c.colors[k.id]) setSlot(k, c.colors[k.id]); });
+    for (const td of tintDefs().filter(x => !x.slot)) { const to = (c.tints || {})[td.id]; if (to && to !== refHex(td)) { retint(td, null, to); S.tints[td.id] = to; } }
+  }
 }
-function downloadPalette(p) {
-  const blob = new Blob([JSON.stringify({ ...p, format: PAL_FORMAT }, null, 1)], { type: "application/json" });
-  const a = el("a", { href: URL.createObjectURL(blob), download: `${fileSafe(p.name) || "palette"}.json` }); document.body.append(a); a.click(); a.remove();
+function addChar(c, select = true) {
+  const copy = x => JSON.parse(JSON.stringify(x || {}));
+  const st = charStore(), rec = { id: newId(), game: S.P.id, name: uniqueName(c.name || "My character"), colors: copy(c.colors), pictures: c.pictures === null ? null : copy(c.pictures), tints: copy(c.tints), at: new Date().toISOString() };
+  st.list.push(rec); keepStore(st);
+  if (select) switchChar(rec.id);
+  return rec;
 }
-const isPalette = o => o && o.format === PAL_FORMAT;
-function readPalette(o) { // checks it's for this game and keeps only colours this game has
-  if (o.game !== S.P.id) throw new Error(`That palette is for ${o.game}, not ${S.P.game}.`);
-  const hex = /^[0-9A-F]{6}$/i, colors = {}, tints = {};
+function switchChar(id) {
+  saveCurrent();
+  const c = charStore().list.find(x => x.id === id); if (!c) return;
+  loadChar(c); saveCurrent(); changed();
+}
+// on opening a ROM: pick up the current character for this game, or make the first one from what was there
+function setupChars(state) {
+  const st = charStore(), mine = st.list.filter(c => c.game === S.P.id);
+  let c = mine.find(x => x.id === st.current[S.P.id]);
+  const work = state && (Object.keys(state.colors || {}).length || Object.keys(state.textures || {}).length);
+  if (!c && !work) c = mine[mine.length - 1]; // no current one yet, nothing in progress: the newest
+  if (!c) { // first time with characters: what's in progress becomes one
+    if (state?.name && mine.some(x => x.name.toLowerCase() === state.name.toLowerCase())) state = { ...state, name: `${state.name} (in progress)` };
+    c = { id: newId(), game: S.P.id, name: state?.name || "My Mario", colors: state?.colors || {}, pictures: state?.textures || {}, tints: state?.tints || {}, at: new Date().toISOString() };
+    st.list.push(c); st.current[S.P.id] = c.id; keepStore(st);
+  }
+  loadChar(c);
+}
+function charJson(c) { return { format: CHAR_FORMAT, game: c.game, name: c.name, colors: c.colors, pictures: c.pictures || {}, tints: c.tints || {} }; }
+function downloadChar() {
+  saveCurrent(); const c = charStore().list.find(x => x.id === S.charId); if (!c) return;
+  const blob = new Blob([JSON.stringify(charJson(c), null, 1)], { type: "application/json" });
+  const a = el("a", { href: URL.createObjectURL(blob), download: `${fileSafe(c.name) || "character"}.json` }); document.body.append(a); a.click(); a.remove();
+}
+// reads a character file (or an older saved look / palette), keeping only what this game has
+const isCharFile = o => o && (o.format === CHAR_FORMAT || o.format === "rom-studio-n64-palette/1");
+function readChar(o) {
+  if (o.game !== S.P.id) throw new Error(`That's a character for ${o.game}, not ${S.P.game}.`);
+  const hex = /^[0-9A-F]{6}$/i, colors = {}, tints = {}, src = o.pictures || o.textures;
   for (const c of S.P.colors) { const v = (o.colors || {})[c.id]; if (v && hex.test(v.main) && hex.test(v.shade)) colors[c.id] = { main: v.main.toUpperCase(), shade: v.shade.toUpperCase() }; }
   for (const td of tintDefs()) if (!td.slot && hex.test((o.tints || {})[td.id] || "")) tints[td.id] = o.tints[td.id].toUpperCase();
-  const p = { format: PAL_FORMAT, game: o.game, name: String(o.name || "Palette").slice(0, 40), at: o.at || new Date().toISOString(), colors, tints };
-  if (o.textures) {
-    p.textures = {};
-    for (const t of texDefs()) { const h = o.textures[t.id]; if (typeof h === "string" && h.length === t.w * t.h * 4 && /^[0-9A-F]+$/i.test(h)) p.textures[t.id] = h.toUpperCase(); }
-  }
-  return p;
+  let pictures = null;
+  if (src) { pictures = {}; for (const t of texDefs()) { const h = src[t.id]; if (typeof h === "string" && h.length === t.w * t.h * 4 && /^[0-9A-F]+$/i.test(h)) pictures[t.id] = h.toUpperCase(); } }
+  return { name: String(o.name || "Character").slice(0, 40), colors, pictures, tints };
 }
-function applyPalette(p) {
-  checkpoint();
-  if (p.textures) { // the whole look, pictures and all
-    S.colors = {}; for (const c of S.P.colors) if (p.colors[c.id]) setSlot(c, p.colors[c.id]);
-    S.tints = { ...(p.tints || {}) }; S.textures = {};
-    for (const t of texDefs()) if (p.textures[t.id]) { words(t); setWords(t, N64Rom.hexWords(p.textures[t.id])); }
-    changed(); toast(`${p.name}`); return;
-  }
-  withTints(() => { S.colors = {}; for (const c of S.P.colors) if (p.colors[c.id]) setSlot(c, p.colors[c.id]); });
-  for (const td of tintDefs().filter(x => !x.slot)) {
-    const from = S.tints[td.id] || null, to = (p.tints || {})[td.id] || null;
-    if (from !== to) { retint(td, from, to === refHex(td) ? null : to); if (to && to !== refHex(td)) S.tints[td.id] = to; else delete S.tints[td.id]; }
-  }
-  changed(); toast(`${p.name} colours`);
-}
-async function openPalettes(files) {
-  let added = 0, last = null;
-  const list = allPalettes();
+async function openChars(files) {
+  let last = null;
   for (const f of files) {
-    try {
-      const p = readPalette(JSON.parse(await f.text()));
-      const i = list.findIndex(q => q.game === p.game && q.name.toLowerCase() === p.name.toLowerCase());
-      if (i >= 0) list[i] = p; else list.push(p); added++; last = p;
-    } catch (e) { toast(`"${f.name}": ${e instanceof SyntaxError ? "not a palette file" : e.message}`); }
+    try { last = addChar(readChar(JSON.parse(await f.text())), false); }
+    catch (e) { toast(`"${f.name}": ${e instanceof SyntaxError ? "not a character file" : e.message}`); }
   }
-  if (!added) return;
-  keepPalettes(list); applyPalette(last);
-  if (added > 1) toast(`Added ${added} palettes to the Try row`);
+  if (last) { switchChar(last.id); toast(files.length > 1 ? `Opened ${files.length} characters` : `Opened ${last.name}`); }
+}
+function deleteChar() {
+  const c = charStore().list.find(x => x.id === S.charId); if (!c) return;
+  if (!confirm(`Delete "${c.name}"? Download it first if you want to keep it.`)) return;
+  const st = charStore(); st.list = st.list.filter(x => x.id !== c.id); keepStore(st);
+  const rest = st.list.filter(x => x.game === S.P.id);
+  S.charId = null;
+  if (rest.length) switchChar(rest[rest.length - 1].id); else { addChar({ name: "My Mario" }); }
+  toast(`Deleted ${c.name}`);
+}
+function renderChars() {
+  const box = $("#chars"); box.replaceChildren();
+  const dots = c => el("span", { class: "dots" }, ...S.P.colors.slice(0, 2).map(k => el("i", { style: `background:${toCss(((c.id === S.charId ? S.colors : c.colors)[k.id] || orig(k)).main)}` })));
+  for (const c of myChars())
+    box.append(el("button", { type: "button", class: "btn char", "aria-pressed": String(c.id === S.charId), onclick: () => c.id !== S.charId && switchChar(c.id) }, dots(c), el("span", { class: "nm" }, c.id === S.charId ? S.name : c.name)));
+  box.append(el("button", { type: "button", class: "btn", title: "A new character, starting from the game's own look", onclick: () => { addChar({ name: "New character" }); toast("New character. Rename it, then make it yours."); } }, "+ New"));
+  if (document.activeElement !== $("#charName")) $("#charName").value = S.name;
+  $("#previewName").textContent = S.name;
 }
 function applyPreset(name, mains) {
   checkpoint();
@@ -476,11 +516,13 @@ function init() {
   $("#fProj").onchange = async e => { const f = e.target.files[0]; if (f) await openProject(f); e.target.value = ""; };
   $("#btnUndo").onclick = undo; $("#btnRedo").onclick = redo; $("#btnSave").onclick = download; $("#btnStart").onclick = startOver;
   $("#ownShades").onchange = e => { S.ownShades = e.target.checked; render(); };
-  $("#btnPalSave").onclick = () => { $("#palName").value = ""; $("#palDlg").showModal(); };
-  $("#palDlg").addEventListener("close", () => { if ($("#palDlg").returnValue === "ok") savePalette($("#palName").value); });
-  $("#btnPalDown").onclick = () => downloadPalette(currentPalette(S.name || "my-colours"));
-  $("#btnPalOpen").onclick = () => $("#fPal").click();
-  $("#fPal").onchange = async e => { const fs = [...e.target.files]; if (fs.length && S.P) await openPalettes(fs); e.target.value = ""; };
+  $("#charName").addEventListener("input", e => { S.name = e.target.value.slice(0, 40) || S.name; persist(); const b = $("#chars .char[aria-pressed=true] .nm"); if (b) b.textContent = S.name; $("#previewName").textContent = S.name; });
+  $("#charName").addEventListener("change", e => { if (!e.target.value.trim()) e.target.value = S.name; });
+  $("#btnCharCopy").onclick = () => { saveCurrent(); addChar({ name: `${S.name} copy`, colors: S.colors, pictures: S.textures, tints: S.tints }); toast("Copied. Change the copy all you like."); };
+  $("#btnCharDown").onclick = downloadChar;
+  $("#btnCharOpen").onclick = () => $("#fChar").click();
+  $("#fChar").onchange = async e => { const fs = [...e.target.files]; if (fs.length && S.P) await openChars(fs); e.target.value = ""; };
+  $("#btnCharDel").onclick = deleteChar;
   $("#dlDlg").addEventListener("close", () => { if ($("#dlDlg").returnValue === "ok") doDownload(); });
   document.addEventListener("keydown", e => {
     if (e.target.matches("input[type=text], textarea, select")) return;

@@ -29,10 +29,12 @@
 @media (max-width: 560px) { .slot { grid-template-columns: 1fr auto auto; } .slot output, .slot .btn { display: none; } }
 #presets .btn { display: inline-flex; align-items: center; gap: 6px; }
 #tabs { align-self: flex-start; }
-.presets .mine { display: inline-flex; }
-.presets .mine .btn:first-child { border-radius: var(--r) 0 0 var(--r); }
-.presets .mine .btn.x { border-radius: 0; border-left: 0; padding: 6px 8px; color: var(--muted); }
-.presets .mine .btn.x:last-child { border-radius: 0 var(--r) var(--r) 0; }
+.charbar { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+#chars { display: flex; flex-wrap: wrap; gap: 6px; }
+#chars .char { display: inline-flex; align-items: center; gap: 6px; }
+#chars .char[aria-pressed="true"] { border-color: var(--sel); box-shadow: inset 0 0 0 1px var(--sel); font-weight: 700; }
+.charedit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.charedit input[type=text] { width: 16ch; }
 .pics { display: grid; grid-template-columns: minmax(150px, 190px) minmax(0, 1fr); gap: 14px; align-items: start; }
 @media (max-width: 620px) { .pics { grid-template-columns: minmax(0, 1fr); } #texList { flex-direction: row; flex-wrap: wrap; } }
 #texList { display: flex; flex-direction: column; gap: 2px; }
@@ -86,20 +88,26 @@
 
   <section class="n64" id="viewArt" hidden>
     <main class="panel">
+      <section class="charbar" aria-label="Characters">
+        <div class="ph"><h2>Characters</h2><span class="hint">everything you change saves into the one that's picked</span></div>
+        <div id="chars"></div>
+        <div class="charedit">
+          <label class="label" for="charName">Name</label>
+          <input type="text" id="charName" maxlength="40" autocomplete="off">
+          <button class="btn" type="button" id="btnCharCopy" title="A copy to change, keeping this one">Copy</button>
+          <button class="btn" type="button" id="btnCharDown" title="This character as a .json file: name, colours and pictures">Download</button>
+          <button class="btn" type="button" id="btnCharOpen" title="Open character .json files">Open…</button>
+          <button class="btn" type="button" id="btnCharDel">Delete</button>
+          <input type="file" id="fChar" accept=".json,application/json" multiple hidden>
+        </div>
+      </section>
       <nav class="seg" id="tabs" aria-label="What to change">
         <button type="button" data-tab="colours" aria-pressed="true">Colours</button>
         <button type="button" data-tab="pictures" id="tabPictures" aria-pressed="false">Pictures</button>
       </nav>
       <div id="viewColours">
-        <div class="ph"><h2>Mario's colours</h2><span class="hint">3D games shade with two colours per part: the colour, and its shadow</span></div>
+        <div class="ph"><h2>Colours</h2><span class="hint">3D games shade with two colours per part: the colour, and its shadow</span></div>
         <div class="presets" id="presets"></div>
-        <div class="presets">
-          <span class="label">Mine</span>
-          <button class="btn" type="button" id="btnPalSave" title="Colours and pictures">Save this look…</button>
-          <button class="btn" type="button" id="btnPalDown" title="A small .json file you can keep or share">Download this look</button>
-          <button class="btn" type="button" id="btnPalOpen" title="Add saved looks (.json) to the Try row">Open looks…</button>
-          <input type="file" id="fPal" accept=".json,application/json" multiple hidden>
-        </div>
         <div id="slots"></div>
         <label class="own"><input type="checkbox" id="ownShades"> Pick the shadow colours myself (otherwise each shadow is the colour at half brightness, like the game's own)</label>
       </div>
@@ -135,7 +143,7 @@
       </div>
     </main>
     <aside class="panel" id="previewPanel">
-      <div class="ph"><h2>Mario</h2><span class="hint">drag to turn him</span></div>
+      <div class="ph"><h2 id="previewName">Mario</h2><span class="hint">drag to turn</span></div>
       <div class="seg" id="modeSeg" aria-label="Power-up" hidden></div>
       <div class="well stage"><canvas id="mario" aria-label="Mario, drawn from your ROM with these colours"></canvas></div>
       <p class="hint">Drawn from your ROM: his model, his standing pose, and the game's lighting. These colours change Mario in every level. Paint the letter on his cap, his eyes, moustache and buttons under Pictures, and the wing cap's wings and the metal cap's shine too. The spinning head on the title screen is separate and keeps its look for now.</p>
@@ -152,18 +160,6 @@
     <p style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:0">
       <button class="btn" value="cancel">Cancel</button>
       <button class="btn primary" value="ok" id="dlGo">Download</button>
-    </p>
-  </form>
-</dialog>
-<dialog id="palDlg">
-  <form method="dialog">
-    <h2 style="margin-top:0">Save this look</h2>
-    <label class="label" for="palName">Name</label>
-    <input type="text" id="palName" autocomplete="off" maxlength="40" placeholder="e.g. Ice Mario" required>
-    <p class="hint">Saves the colours and any pictures you've painted. It joins the Try row on this device; download it to keep it or share it.</p>
-    <p style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:0">
-      <button class="btn" value="cancel" formnovalidate>Cancel</button>
-      <button class="btn primary" value="ok">Save</button>
     </p>
   </form>
 </dialog>
