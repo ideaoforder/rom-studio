@@ -118,10 +118,100 @@ module N64Studio
     end
   end
 
+  # parts: reshape pieces of a model (see n64/lib/rom.js for the rules; same arithmetic, same rounding)
+  def s16(d, o) = d[o, 2].unpack1("s>")
+  def r16(v) = (v + 0.5).floor.clamp(-32768, 32767)
+
+  def part_vertex_offsets(d, seg_no, lists)
+    seen = {}
+    walk = lambda do |a, depth|
+      return if (a >> 24) != seg_no || depth > 8
+
+      pc = a & 0xFFFFFF
+      while pc + 8 <= d.bytesize
+        op = d.getbyte(pc)
+        w1 = d[pc + 4, 4].unpack1("N")
+        return if op == 0xB8
+
+        if op == 0x06
+          walk.(w1, depth + 1)
+          return if d.getbyte(pc + 1) == 1
+        elsif op == 0x04 && (w1 >> 24) == seg_no
+          ((d.getbyte(pc + 1) >> 4) + 1).times { |i| seen[(w1 & 0xFFFFFF) + 16 * i] = true }
+        end
+        pc += 8
+      end
+    end
+    lists.each { |l| walk.(l, 0) }
+    seen.keys.sort
+  end
+
+  def reshape(part, vals, p)
+    q = p.map(&:to_f)
+    k = [1.0, 1.0, 1.0]
+    part["controls"].each do |c|
+      f = vals[c["id"]]
+      next if f.nil? || f == 1
+
+      c["ops"].each do |op|
+        next unless (op["where"] || []).all? { |a, cmp, v| cmp == ">" ? p[a] > v : p[a] <= v }
+
+        op["axes"].each do |a|
+          q[a] = op["pivot"][a] + (q[a] - op["pivot"][a]) * f
+          k[a] *= f
+        end
+      end
+    end
+    [q, k]
+  end
+
+  def clean_parts(p, parts)
+    (p["parts"] || []).each_with_object({}) do |part, o|
+      v = {}
+      part["controls"].each do |c|
+        f = ((parts || {})[part["id"]] || {})[c["id"]]
+        v[c["id"]] = f if f.is_a?(Numeric) && f != 1 && f >= c["min"] && f <= c["max"]
+      end
+      o[part["id"]] = v unless v.empty?
+    end
+  end
+
+  def reshape_segment(p, d, seg_id, parts)
+    (p["parts"] || []).each do |part|
+      vals = parts[part["id"]]
+      next if part["seg"] != seg_id || vals.nil?
+
+      seg_no = p["segments"].find { |s| s["id"] == part["seg"] }["seg"]
+      part_vertex_offsets(d, seg_no, part["lists"]).each do |o|
+        q, k = reshape(part, vals, [s16(d, o), s16(d, o + 2), s16(d, o + 4)])
+        d[o, 6] = q.map { |v| r16(v) }.pack("s>3")
+        next if k == [1.0, 1.0, 1.0]
+
+        m = (0..2).map { |i| d[o + 12 + i, 1].unpack1("c") / k[i] }
+        len = Math.sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2])
+        d[o + 12, 3] = m.map { |x| (x / len * 127 + 0.5).floor.clamp(-127, 127) }.pack("c3") if len.positive?
+      end
+    end
+  end
+
+  def reshape_points(p, out, parts)
+    (p["parts"] || []).each do |part|
+      vals = parts[part["id"]]
+      next if vals.nil?
+
+      (part["points"] || []).each do |o|
+        q, = reshape(part, vals, [s16(out, o), s16(out, o + 2), s16(out, o + 4)])
+        out[o, 6] = q.map { |v| r16(v) }.pack("s>3")
+      end
+    end
+  end
+
   def build(p, rom, state)
     colors = state["colors"] || {}
     texs = state["textures"] || {}
-    touched = (p["colors"].select { |c| colors[c["id"]] } + (p["textures"] || []).select { |t| texs[t["id"]] }).map { |c| c["seg"] }.uniq
+    parts = clean_parts(p, state["parts"])
+    touched = (p["colors"].select { |c| colors[c["id"]] } + (p["textures"] || []).select { |t| texs[t["id"]] } +
+               (p["parts"] || []).select { |pt| parts[pt["id"]] }).map { |c| c["seg"] }.uniq
     out = rom.b.dup
     unless touched.empty?
       segs = segments(p, rom)
@@ -132,6 +222,7 @@ module N64Studio
         d = segs[s["id"]].dup
         p["colors"].each { |c| write_slot(d, c, colors[c["id"]]) if c["seg"] == s["id"] && colors[c["id"]] }
         (p["textures"] || []).each { |t| d[t["at"], t["w"] * t["h"] * 2] = [texs[t["id"]]].pack("H*") if t["seg"] == s["id"] && texs[t["id"]] }
+        reshape_segment(p, d, s["id"], parts)
         raise "#{s['label']} doesn't fit in the grown ROM." if s["to"] + d.bytesize > out.bytesize
 
         out[s["to"], d.bytesize] = d
@@ -145,6 +236,7 @@ module N64Studio
 
       ability_writes(a, v).each { |at, bytes| out[at, bytes.bytesize] = bytes }
     end
+    reshape_points(p, out, parts)
     out[0x10, 8] = crc(out).pack("N2")
     out
   end

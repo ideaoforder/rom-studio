@@ -76,6 +76,21 @@ window.N64_PROFILES.push({
     { id: "endless", label: "Never run out of lives", kind: "toggle", default: false,
       ints: [{ at: 0x14CA4, on: 0, off: 0xFFFF }, { at: 0x14D34, on: 0, off: 0xFFFF }, { at: 0x14DC0, on: 0, off: 0xFFFF }, { at: 0x14F78, on: 0, off: 0xFFFF }] }, // the four numLives-- (addiu -1 -> +0)
   ],
+  // Parts to reshape (looks only). In Mario's head space x is up, y is forward, z is to the side. The hat: the cap and its
+  // emblem patch (mario_face_cap_dl, mario_m_logo_dl; metal Mario draws the same ones) and the far-away model's
+  // (mario_low_poly_face_cap_dl, mario_low_poly_mario_m_logo_dl). The brim is the part in front (y > 88), the crown the
+  // rest above x = 150. `points`: the wing cap's 16 wing nodes (GEO_TRANSLATE_ROTATE at 142, -51, +-126), so the wings
+  // stay on the hat. Not changed: the cap in his hand, and the cap that flies off (a separate model).
+  parts: [
+    { id: "hat", label: "Hat", seg: "mario", lists: [0x040116F8, 0x040112B0, 0x04018370, 0x04018270],
+      points: [0x127D58, 0x127D90, 0x12844C, 0x128484, 0x128864, 0x12889C, 0x128F58, 0x128F90, 0x1292E0, 0x129318, 0x129944, 0x12997C, 0x129CCC, 0x129D04, 0x12A340, 0x12A378],
+      controls: [ // applied in this order
+        { id: "brim", label: "Brim", min: 0.3, max: 2.5, ops: [{ axes: [1], pivot: [0, 88, 0], where: [[1, ">", 88]] }] },
+        { id: "height", label: "Height", min: 0.6, max: 2.2, ops: [{ axes: [0], pivot: [150, 0, 0], where: [[0, ">", 150], [1, "<=", 88]] }] },
+        { id: "width", label: "Width", min: 0.7, max: 1.6, ops: [{ axes: [2], pivot: [0, 0, 0] }] },
+        { id: "size", label: "Size", min: 0.9, max: 1.6, ops: [{ axes: [0, 1, 2], pivot: [110, 0, 0] }] },
+      ] },
+  ],
   // Colours that live in pictures. `slot`: the pictures follow that colour slot (the moustache and sideburns are their
   // own pictures, but should match the hair). Otherwise the tint gets its own row (eye colour). `pick` says which
   // pixels change: "opaque" = all drawn ones, "blue" = the irises. Each picture's commonest such colour becomes the

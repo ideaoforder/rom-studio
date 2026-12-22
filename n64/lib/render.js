@@ -7,19 +7,22 @@
 
   // colors(slotId, "shade" | "main") -> [r,g,b]; a vertex's amb/dif is a colour slot id, or raw RGB from the ROM
   // view: {yaw, pitch} in radians. opts.scale: [x, y, z] applied around his feet (Size and Shape), drawn at a fixed
-  // scale (normal Mario fills ~56% of the height) so changes show; opts.marker: a dashed line at normal height.
+  // scale (normal Mario fills ~56% of the height) so changes show; opts.marker: a dashed line at normal height;
+  // opts.bounds: frame by another model's bounds (the unchanged one), so reshaping a part doesn't move the camera.
   function draw(canvas, model, colors, view, opts = {}) {
     const W = canvas.width, H = canvas.height, ctx = canvas.getContext("2d"), img = ctx.createImageData(W, H), px = img.data;
     const zb = new Float32Array(W * H).fill(-Infinity);
     const cy = Math.cos(view.yaw), sy = Math.sin(view.yaw), cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
     const rot = ([x, y, z]) => { const x1 = x * cy + z * sy, z1 = -x * sy + z * cy; return [x1, y * cp - z1 * sp, y * sp + z1 * cp]; };
 
-    const b = model.bounds || (model.bounds = (() => {
+    const b = opts.bounds || model.bounds || (model.bounds = (() => {
       const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
       for (const v of model.verts) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], v.p[i]); hi[i] = Math.max(hi[i], v.p[i]); }
       return { lo, hi, c: [(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2], h: hi[1] - lo[1] };
     })());
-    const k = opts.scale || [1, 1, 1], ground = H * 0.9, s = Math.min(H * 0.56 / b.h, W * 0.5 / b.h);
+    const k = opts.scale || [1, 1, 1], z = opts.zoom;
+    // zoom: {factor, at} enlarges and centres the point `at` of his (scaled) height, e.g. his head
+    const s = Math.min(H * 0.56 / b.h, W * 0.5 / b.h) * (z ? z.factor : 1), ground = z ? H * 0.55 + b.h * k[1] * z.at * s : H * 0.9;
 
     const memo = new Map(), col = (ref, role) => { const k = role + ref; if (!memo.has(k)) memo.set(k, typeof ref === "string" ? colors(ref, role) : ref); return memo.get(k); };
     const P = model.verts.map(v => {

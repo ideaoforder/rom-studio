@@ -197,7 +197,22 @@ with sync_playwright() as p:
     check("abilities belong to the character", new_ab == {} and pg.evaluate("S.abilities") == ab, (new_ab, pg.evaluate("S.abilities")))
     pg.locator("#chars .char", has_text="New character").click(); pg.click("#btnCharDel"); pg.wait_for_timeout(100); pg.locator("#chars .char", has_text=me).first.click()
     pg.evaluate(f"S.abilities = {json.dumps(ab)}; changed()")
+    # parts: the hat's sliders reshape the preview, save in the character, and build (wings follow the hat)
+    pg.click("button[data-tab=parts]")
+    top = lambda: pg.evaluate("(() => { setMode(S.mode); renderMario(); return Math.max(...S.model.verts.map(v => v.p[1])); })()")
+    t0 = top()
+    slide = lambda label, v: pg.locator(f"input[aria-label='Hat: {label}']").evaluate(f"(e) => {{ e.value = {v}; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }}")
+    slide("Height", 2); slide("Brim", 1.5)
+    check("hat sliders reshape the preview (a taller crown)", pg.evaluate("S.parts") == {"hat": {"height": 2, "brim": 1.5}} and top() > t0 + 60, (pg.evaluate("S.parts"), t0, top()))
+    pg.click("#btnUndo"); check("Undo takes one slider back", pg.evaluate("S.parts") == {"hat": {"height": 2}}); pg.click("#btnRedo")
+    pg.click("#btnCharCopy"); check("parts are saved in the character", pg.evaluate("charStore().list.find(c => c.id === S.charId).parts") == {"hat": {"height": 2, "brim": 1.5}})
+    pg.click("#btnCharDel"); pg.wait_for_timeout(100); pg.locator("#chars .char", has_text=me).first.click()
+    pg.click("button[data-tab=parts]"); slide("Height", 2); slide("Brim", 1.5); slide("Width", 1.2)  # Width (and Size) move the wings; Height and Brim don't reach them
+    pg.click("button[data-tab=colours]")
     z, x, cfg, js, rb, r = download(pg, "edit")
+    hat_v = 0x800000 + 0x10750  # the first cap vertex in the raw segment copy; the left wing node in geo
+    check("the reshaped hat in the built ROM: cap points and the wings moved, Ruby == page", js == rb and js[0x127D58:0x127D5E] != z64[0x127D58:0x127D5E]
+          and len([i for i in range(46) if js[hat_v + 16 * i:hat_v + 16 * i + 6] != bytes(pg.evaluate(f"Array.from(S.segs.mario.subarray({0x10750 + 16 * i}, {0x10750 + 16 * i + 6}))"))]) > 10)
     check("abilities in the built ROM (Ruby == page)", js == rb and js[0xD736:0xD738] != z64[0xD736:0xD738] and js[0x1001A:0x1001C] == bytes([0, 5]) and js[0x14CA6:0x14CA8] == bytes([0, 0]), (js == rb, js[0xD736:0xD738].hex(), js[0x1001A:0x1001C].hex(), js[0x14CA6:0x14CA8].hex()))
     check("power-up pictures in the built ROM", js[0x800000 + 0x90:0x800000 + 0x1090].hex().upper() == power["metal"] and js[0x800000 + 0x8090:0x800000 + 0x9090].hex().upper() == power["wing"])
     check("Ruby build == browser build", r.returncode == 0 and js == rb, r.stderr[-300:])

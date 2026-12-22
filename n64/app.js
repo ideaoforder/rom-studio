@@ -13,7 +13,7 @@ const el = (tag, attrs = {}, ...kids) => {
   return e;
 };
 const STORE = "rom-studio-n64-v1";
-const S = { P: null, rom: null, segs: null, model: null, colors: {}, textures: {}, tints: {}, abilities: {}, ownShades: false, undo: [], redo: [], name: "", view: { yaw: -0.5, pitch: 0.12 },
+const S = { P: null, rom: null, segs: null, model: null, colors: {}, textures: {}, tints: {}, abilities: {}, parts: {}, ownShades: false, undo: [], redo: [], name: "", view: { yaw: -0.5, pitch: 0.12 },
   tab: "colours", tex: 0, mode: "normal", models: {}, tool: "pen", size: 1, mirror: false, ink: 0xF801 /* red, drawn */ };
 
 // ------------------------------------------------------------------ model
@@ -71,15 +71,15 @@ function withTints(fn) { // run a colour change; pictures that follow a colour s
 }
 
 // ------------------------------------------------------------------ undo / persistence
-const snap = () => JSON.stringify({ colors: S.colors, textures: S.textures, tints: S.tints, abilities: S.abilities });
+const snap = () => JSON.stringify({ colors: S.colors, textures: S.textures, tints: S.tints, abilities: S.abilities, parts: S.parts });
 function checkpoint() { S.undo.push(snap()); if (S.undo.length > 100) S.undo.shift(); S.redo = []; updButtons(); }
-function restoreSnap(s) { const o = JSON.parse(s); S.colors = o.colors; S.textures = o.textures || {}; S.tints = o.tints || {}; S.abilities = o.abilities || {}; }
+function restoreSnap(s) { const o = JSON.parse(s); S.colors = o.colors; S.textures = o.textures || {}; S.tints = o.tints || {}; S.abilities = o.abilities || {}; S.parts = o.parts || {}; S.models = {}; }
 function undo() { if (!S.undo.length) return; S.redo.push(snap()); restoreSnap(S.undo.pop()); changed(); }
 function redo() { if (!S.redo.length) return; S.undo.push(snap()); restoreSnap(S.redo.pop()); changed(); }
 function persist() {
   saveCurrent();
   if (!S.P) return;
-  try { localStorage.setItem(STORE, JSON.stringify({ game: S.P.id, name: S.name, colors: S.colors, textures: S.textures, tints: S.tints, abilities: S.abilities })); } catch (e) { /* private mode: no autosave */ }
+  try { localStorage.setItem(STORE, JSON.stringify({ game: S.P.id, name: S.name, colors: S.colors, textures: S.textures, tints: S.tints, abilities: S.abilities, parts: S.parts })); } catch (e) { /* private mode: no autosave */ }
 }
 // N64 ROMs are too big for localStorage, so the ROM itself is kept in IndexedDB (this site's own, never uploaded).
 function romDb(mode, fn) {
@@ -105,10 +105,10 @@ function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = fal
 function useRom(rom, state) {
   const P = window.N64_PROFILES.find(p => N64Rom.matches(p, rom));
   if (!P) return false;
-  S.P = P; S.rom = rom; S.segs = N64Rom.decodeSegments(P, rom); S.models = {}; S.mode = "normal"; S.model = null;
+  S.P = P; S.rom = rom; S.segs = N64Rom.decodeSegments(P, rom); S.models = {}; S.mode = "normal"; S.model = null; S.romPv = null; S.frame = null;
   setMode("normal");
   refMemo.clear(); origWords.clear(); S.charId = null;
-  if (state?.asNew) { setupChars(null); loadChar(addChar({ name: state.name || "From a project", colors: state.colors, pictures: state.textures, tints: state.tints, abilities: state.abilities }, false)); }
+  if (state?.asNew) { setupChars(null); loadChar(addChar({ name: state.name || "From a project", colors: state.colors, pictures: state.textures, tints: state.tints, abilities: state.abilities, parts: state.parts }, false)); }
   else setupChars(state);
   $("#romChip").textContent = P.game; $("#romChip").className = "chip ok";
   $("#welcome").hidden = true; persist(); keepRom(rom); updButtons(); render(); return true;
@@ -160,7 +160,7 @@ async function openProject(file) {
 }
 function startOver() {
   if (!S.P) return;
-  checkpoint(); S.colors = {}; S.textures = {}; S.tints = {}; S.abilities = {}; changed();
+  checkpoint(); S.colors = {}; S.textures = {}; S.tints = {}; S.abilities = {}; S.parts = {}; S.models = {}; changed();
   toast(`${S.name} is back to the game's look. Undo brings your work back.`);
 }
 
@@ -174,8 +174,8 @@ function download() {
 function doDownload() {
   const base = fileSafe($("#dlName").value) || "rom-hack"; S.name = $("#dlName").value.trim(); persist();
   let out;
-  try { out = N64Rom.build(S.P, S.rom, { colors: S.colors, textures: S.textures, abilities: S.abilities }, S.segs); } catch (e) { toast(e.message); return; }
-  const enc = new TextEncoder(), state = { colors: S.colors, textures: S.textures, tints: S.tints, abilities: S.abilities }; // tints: for reopening only
+  try { out = N64Rom.build(S.P, S.rom, { colors: S.colors, textures: S.textures, abilities: S.abilities, parts: S.parts }, S.segs); } catch (e) { toast(e.message); return; }
+  const enc = new TextEncoder(), state = { colors: S.colors, textures: S.textures, tints: S.tints, abilities: S.abilities, parts: S.parts }; // tints: for reopening only
   const cfg = { format: "rom-studio-n64/1", game: S.P.id, name: S.name, original: "original.z64", profile: "profile.json", output: `${base}.z64`, state };
   const blob = zip([
     { name: "config.json", data: enc.encode(JSON.stringify(cfg, null, 1)) },
@@ -193,10 +193,10 @@ function render() {
   if (S.P) renderChars();
   $("#viewArt").hidden = !S.P; if (!S.P) return;
   document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.tab === S.tab)));
-  $("#tabPictures").hidden = !texDefs().length; $("#tabAbilities").hidden = !abilityDefs().length;
-  $("#viewColours").hidden = S.tab !== "colours"; $("#viewPictures").hidden = S.tab !== "pictures"; $("#viewAbilities").hidden = S.tab !== "abilities";
+  $("#tabPictures").hidden = !texDefs().length; $("#tabAbilities").hidden = !abilityDefs().length; $("#tabParts").hidden = !partDefs().length;
+  $("#viewColours").hidden = S.tab !== "colours"; $("#viewPictures").hidden = S.tab !== "pictures"; $("#viewAbilities").hidden = S.tab !== "abilities"; $("#viewParts").hidden = S.tab !== "parts";
   $("#ownShades").checked = S.ownShades;
-  if (S.tab === "colours") { renderPresets(); renderSlots(); } else if (S.tab === "pictures") renderPictures(); else renderAbilities();
+  if (S.tab === "colours") { renderPresets(); renderSlots(); } else if (S.tab === "pictures") renderPictures(); else if (S.tab === "parts") renderParts(); else renderAbilities();
   renderMario();
 }
 function renderPresets() {
@@ -210,7 +210,7 @@ function renderPresets() {
 // A character is the thing you make: a name, colours and pictures. Everything you change goes into the current one
 // (saved on this device as you go); a character downloads as .json and opens back in.
 //   {format: "rom-studio-n64-character/1", game, name, colors: {slot: {main, shade}}, pictures: {id: RGBA16 hex}, tints: {eyes},
-//    abilities: {id: value} (only ones that aren't the game's own)}
+//    abilities: {id: value} (only ones that aren't the game's own), parts: {partId: {controlId: factor}}}
 // `pictures` holds every picture that differs from the game's; `tints` only remembers the eye colour picker.
 const CHARS = "rom-studio-n64-characters", CHAR_FORMAT = "rom-studio-n64-character/1";
 const OLD_PALS = "rom-studio-n64-palettes"; // saved looks from before characters: moved in once
@@ -235,13 +235,13 @@ function uniqueName(base) { const names = new Set(myChars().map(c => c.name.toLo
 function saveCurrent() {
   if (!S.P || !S.charId) return;
   const st = charStore(), c = st.list.find(x => x.id === S.charId); if (!c) return;
-  Object.assign(c, { name: S.name || c.name, colors: S.colors, pictures: S.textures, tints: S.tints, abilities: S.abilities, at: new Date().toISOString() });
+  Object.assign(c, { name: S.name || c.name, colors: S.colors, pictures: S.textures, tints: S.tints, abilities: S.abilities, parts: S.parts, at: new Date().toISOString() });
   st.current[S.P.id] = S.charId;
   if (!keepStore(st) && !saveCurrent.warned) { saveCurrent.warned = true; toast("This browser won't keep characters (private mode, or full). Download them to keep them."); }
 }
 function loadChar(c) {
   S.charId = c.id; S.name = c.name; S.undo = []; S.redo = [];
-  S.colors = {}; S.textures = {}; S.tints = {}; S.abilities = cleanAbilities(c.abilities);
+  S.colors = {}; S.textures = {}; S.tints = {}; S.abilities = cleanAbilities(c.abilities); S.parts = N64Rom.cleanParts(S.P, c.parts); S.models = {};
   if (c.pictures) {
     for (const k of S.P.colors) if (c.colors[k.id]) setSlot(k, c.colors[k.id]);
     S.tints = { ...(c.tints || {}) };
@@ -253,7 +253,7 @@ function loadChar(c) {
 }
 function addChar(c, select = true) {
   const copy = x => JSON.parse(JSON.stringify(x || {}));
-  const st = charStore(), rec = { id: newId(), game: S.P.id, name: uniqueName(c.name || "My character"), colors: copy(c.colors), pictures: c.pictures === null ? null : copy(c.pictures), tints: copy(c.tints), abilities: copy(c.abilities), at: new Date().toISOString() };
+  const st = charStore(), rec = { id: newId(), game: S.P.id, name: uniqueName(c.name || "My character"), colors: copy(c.colors), pictures: c.pictures === null ? null : copy(c.pictures), tints: copy(c.tints), abilities: copy(c.abilities), parts: copy(c.parts), at: new Date().toISOString() };
   st.list.push(rec); keepStore(st);
   if (select) switchChar(rec.id);
   return rec;
@@ -271,12 +271,12 @@ function setupChars(state) {
   if (!c && !work) c = mine[mine.length - 1]; // no current one yet, nothing in progress: the newest
   if (!c) { // first time with characters: what's in progress becomes one
     if (state?.name && mine.some(x => x.name.toLowerCase() === state.name.toLowerCase())) state = { ...state, name: `${state.name} (in progress)` };
-    c = { id: newId(), game: S.P.id, name: state?.name || "My Mario", colors: state?.colors || {}, pictures: state?.textures || {}, tints: state?.tints || {}, abilities: state?.abilities || {}, at: new Date().toISOString() };
+    c = { id: newId(), game: S.P.id, name: state?.name || "My Mario", colors: state?.colors || {}, pictures: state?.textures || {}, tints: state?.tints || {}, abilities: state?.abilities || {}, parts: state?.parts || {}, at: new Date().toISOString() };
     st.list.push(c); st.current[S.P.id] = c.id; keepStore(st);
   }
   loadChar(c);
 }
-function charJson(c) { return { format: CHAR_FORMAT, game: c.game, name: c.name, colors: c.colors, pictures: c.pictures || {}, tints: c.tints || {}, abilities: c.abilities || {} }; }
+function charJson(c) { return { format: CHAR_FORMAT, game: c.game, name: c.name, colors: c.colors, pictures: c.pictures || {}, tints: c.tints || {}, abilities: c.abilities || {}, parts: c.parts || {} }; }
 function downloadChar() {
   saveCurrent(); const c = charStore().list.find(x => x.id === S.charId); if (!c) return;
   const blob = new Blob([JSON.stringify(charJson(c), null, 1)], { type: "application/json" });
@@ -291,7 +291,7 @@ function readChar(o) {
   for (const td of tintDefs()) if (!td.slot && hex.test((o.tints || {})[td.id] || "")) tints[td.id] = o.tints[td.id].toUpperCase();
   let pictures = null;
   if (src) { pictures = {}; for (const t of texDefs()) { const h = src[t.id]; if (typeof h === "string" && h.length === t.w * t.h * 4 && /^[0-9A-F]+$/i.test(h)) pictures[t.id] = h.toUpperCase(); } }
-  return { name: String(o.name || "Character").slice(0, 40), colors, pictures, tints, abilities: cleanAbilities(o.abilities) };
+  return { name: String(o.name || "Character").slice(0, 40), colors, pictures, tints, abilities: cleanAbilities(o.abilities), parts: N64Rom.cleanParts(S.P, o.parts) };
 }
 async function openChars(files) {
   let last = null;
@@ -323,6 +323,7 @@ function applyPreset(name, mains) {
   checkpoint();
   withTints(() => { S.colors = {}; for (const c of S.P.colors) if (mains[c.id]) setSlot(c, { main: mains[c.id], shade: N64Rom.halfOf(mains[c.id]) }); });
   S.abilities = cleanAbilities(mains.abilities); // a preset is the whole starting point: its abilities, or the game's own
+  S.parts = N64Rom.cleanParts(S.P, mains.parts); S.models = {};
   changed(); toast(mains.abilities ? `${name}: colours and abilities` : `${name} colours`);
 }
 function renderSlots() {
@@ -374,15 +375,31 @@ function previewScale() {
 }
 // preview modes (the cap power-ups); each model is read once
 const modes = () => (S.P && S.P.preview && S.P.preview.modes) || {};
+// the unchanged model's bounds, so the camera stays put while a part is reshaped
+function frameBounds() {
+  if (!S.frame) { try { const m = N64Model.read(S.P, S.rom, S.segs, "normal"); N64Render.draw(document.createElement("canvas"), m, () => [0, 0, 0], { yaw: 0, pitch: 0 }); S.frame = m.bounds; } catch (e) { return null; } }
+  return S.frame;
+}
+// what the preview reads: the ROM and unpacked segments, with reshaped parts applied (on copies)
+function previewInputs() {
+  if (!Object.keys(S.parts).length) return [S.rom, S.segs];
+  if (!S.romPv) S.romPv = S.rom.slice();
+  for (const part of S.P.parts || []) for (const o of part.points || []) S.romPv.set(S.rom.subarray(o, o + 6), o); // back to the original first
+  N64Rom.reshapePoints(S.P, S.romPv, S.parts);
+  const segs = {};
+  for (const [id, d] of Object.entries(S.segs)) { if ((S.P.parts || []).some(p => p.seg === id && S.parts[p.id])) { segs[id] = d.slice(); N64Rom.reshapeSegment(S.P, segs[id], id, S.parts); } else segs[id] = d; }
+  return [S.romPv, segs];
+}
 function setMode(m) {
   if (!S.P || !S.P.preview) { S.model = null; return; }
-  if (!(m in S.models)) { try { S.models[m] = N64Model.read(S.P, S.rom, S.segs, m); } catch (e) { console.error(e); S.models[m] = null; } }
+  if (!(m in S.models)) { try { const [rom, segs] = previewInputs(); S.models[m] = N64Model.read(S.P, rom, segs, m); } catch (e) { console.error(e); S.models[m] = null; } }
   S.mode = m; S.model = S.models[m] || S.models.normal || null;
   const box = $("#modeSeg"); box.replaceChildren(); box.hidden = Object.keys(modes()).length < 2;
   for (const [k, v] of Object.entries(modes())) box.append(el("button", { type: "button", "aria-pressed": String(k === S.mode), onclick: () => { setMode(k); renderMario(); } }, v.label || k));
 }
 // Mario as the game draws him, from the ROM's own model, with the current colours. Drag to turn him.
 function renderMario() {
+  if (S.P && S.P.preview && !(S.mode in S.models)) setMode(S.mode); // after a reshape
   const c = $("#mario"); $("#previewPanel").hidden = !S.model; if (!S.model) return;
   const r = c.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
   const w = Math.round((r.width || 300) * dpr), h = Math.round((r.height || 380) * dpr);
@@ -395,7 +412,7 @@ function renderMario() {
     mt.px = mt.edited;
   }
   const k = previewScale();
-  N64Render.draw(c, S.model, (id, role) => cur(byId[id])[role].match(/../g).map(x => parseInt(x, 16)), S.view, { scale: k, marker: k.some(x => Math.abs(x - 1) > 1e-6) ? "normal height" : null });
+  N64Render.draw(c, S.model, (id, role) => cur(byId[id])[role].match(/../g).map(x => parseInt(x, 16)), S.view, { bounds: frameBounds(), scale: k, marker: k.some(x => Math.abs(x - 1) > 1e-6) && S.tab !== "parts" ? "normal height" : null, zoom: S.tab === "parts" ? partZoom() : null });
 }
 let spin = 0; // turns slowly until someone touches him
 function spinMario(t) {
@@ -461,6 +478,26 @@ function renderAbilities() {
       control = el("label", { class: "own" }, c, v ? "On" : "Off");
     }
     box.append(el("div", { class: "ability" + (edited ? " edited" : "") }, el("span", { class: "name" }, a.label), control, el("span", { class: "hint" }, hint)));
+  }
+}
+
+// ------------------------------------------------------------------ parts: reshape a piece (the hat), looks only
+const partDefs = () => S.P.parts || [];
+const partZoom = () => ({ hat: { factor: 2.4, at: 0.82 } })[partDefs()[0]?.id] || { factor: 2, at: 0.75 };
+const partValue = (p, c) => (S.parts[p.id] || {})[c.id] ?? 1;
+function setPart(p, c, f) { S.parts = N64Rom.cleanParts(S.P, { ...S.parts, [p.id]: { ...(S.parts[p.id] || {}), [c.id]: f } }); S.models = {}; }
+function renderParts() {
+  const box = $("#partRows"); box.replaceChildren();
+  for (const p of partDefs()) {
+    const rows = p.controls.map(c => {
+      const v = partValue(p, c), out = el("output", {}, `×${v.toFixed(2)}`);
+      const r = el("input", { type: "range", min: c.min, max: c.max, step: 0.05, value: v, "aria-label": `${p.label}: ${c.label}` });
+      r.addEventListener("input", e => { if (before == null) before = snap(); setPart(p, c, +e.target.value); out.textContent = `×${(+e.target.value).toFixed(2)}`; renderMario(); });
+      r.addEventListener("change", e => { const was = before ?? snap(); before = null; setPart(p, c, +e.target.value); if (snap() === was) return; S.undo.push(was); if (S.undo.length > 100) S.undo.shift(); S.redo = []; changed(); });
+      return el("div", { class: "partrow" + (v !== 1 ? " edited" : "") }, el("span", { class: "name" }, c.label), r, out,
+        el("button", { type: "button", class: "btn", disabled: v === 1, onclick: () => { checkpoint(); setPart(p, c, 1); changed(); } }, "Reset"));
+    });
+    box.append(el("section", { class: "part" }, el("h3", {}, p.label), ...rows));
   }
 }
 
@@ -570,7 +607,7 @@ function init() {
   $("#ownShades").onchange = e => { S.ownShades = e.target.checked; render(); };
   $("#charName").addEventListener("input", e => { S.name = e.target.value.slice(0, 40) || S.name; persist(); const b = $("#chars .char[aria-pressed=true] .nm"); if (b) b.textContent = S.name; $("#previewName").textContent = S.name; });
   $("#charName").addEventListener("change", e => { if (!e.target.value.trim()) e.target.value = S.name; });
-  $("#btnCharCopy").onclick = () => { saveCurrent(); addChar({ name: `${S.name} copy`, colors: S.colors, pictures: S.textures, tints: S.tints, abilities: S.abilities }); toast("Copied. Change the copy all you like."); };
+  $("#btnCharCopy").onclick = () => { saveCurrent(); addChar({ name: `${S.name} copy`, colors: S.colors, pictures: S.textures, tints: S.tints, abilities: S.abilities, parts: S.parts }); toast("Copied. Change the copy all you like."); };
   $("#btnCharDown").onclick = downloadChar;
   $("#btnCharOpen").onclick = () => $("#fChar").click();
   $("#fChar").onchange = async e => { const fs = [...e.target.files]; if (fs.length && S.P) await openChars(fs); e.target.value = ""; };
