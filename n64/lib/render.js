@@ -6,28 +6,27 @@
   const L = (() => { const v = [-0.35, 0.55, 0.76], n = Math.hypot(...v); return v.map(x => x / n); })(); // light, view space
 
   // colors(slotId, "shade" | "main") -> [r,g,b]; a vertex's amb/dif is a colour slot id, or raw RGB from the ROM
-  // view: {yaw, pitch} in radians
-  function draw(canvas, model, colors, view) {
+  // view: {yaw, pitch} in radians. opts.scale: [x, y, z] applied around his feet (Size and Shape), drawn at a fixed
+  // scale (normal Mario fills ~56% of the height) so changes show; opts.marker: a dashed line at normal height.
+  function draw(canvas, model, colors, view, opts = {}) {
     const W = canvas.width, H = canvas.height, ctx = canvas.getContext("2d"), img = ctx.createImageData(W, H), px = img.data;
     const zb = new Float32Array(W * H).fill(-Infinity);
     const cy = Math.cos(view.yaw), sy = Math.sin(view.yaw), cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
     const rot = ([x, y, z]) => { const x1 = x * cy + z * sy, z1 = -x * sy + z * cy; return [x1, y * cp - z1 * sp, y * sp + z1 * cp]; };
 
-    // fit: the model's bounding sphere fills the canvas at any angle
     const b = model.bounds || (model.bounds = (() => {
       const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
       for (const v of model.verts) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], v.p[i]); hi[i] = Math.max(hi[i], v.p[i]); }
-      const c = lo.map((l, i) => (l + hi[i]) / 2); let r = 0;
-      for (const v of model.verts) r = Math.max(r, Math.hypot(v.p[0] - c[0], v.p[1] - c[1], v.p[2] - c[2]));
-      return { c, r };
+      return { lo, hi, c: [(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2], h: hi[1] - lo[1] };
     })());
-    const s = Math.min(W, H) / (2 * b.r) * 0.98;
+    const k = opts.scale || [1, 1, 1], ground = H * 0.9, s = Math.min(H * 0.56 / b.h, W * 0.5 / b.h);
 
     const memo = new Map(), col = (ref, role) => { const k = role + ref; if (!memo.has(k)) memo.set(k, typeof ref === "string" ? colors(ref, role) : ref); return memo.get(k); };
     const P = model.verts.map(v => {
-      const q = rot([v.p[0] - b.c[0], v.p[1] - b.c[1], v.p[2] - b.c[2]]), n = rot(v.n);
+      const q = rot([(v.p[0] - b.c[0]) * k[0], (v.p[1] - b.c[1]) * k[1], (v.p[2] - b.c[2]) * k[2]]);
+      const n0 = [v.n[0] / k[0], v.n[1] / k[1], v.n[2] / k[2]], nl = Math.hypot(...n0) || 1, n = rot(n0.map(x => x / nl));
       const d = Math.max(0, n[0] * L[0] + n[1] * L[1] + n[2] * L[2]), a = col(v.amb, "shade"), f = col(v.dif, "main");
-      return { x: W / 2 + q[0] * s, y: H / 2 - q[1] * s, z: q[2], c: [0, 1, 2].map(i => Math.min(255, a[i] + f[i] * d)), uv: v.uv, n };
+      return { x: W / 2 + q[0] * s, y: ground - q[1] * s, z: q[2], c: [0, 1, 2].map(i => Math.min(255, a[i] + f[i] * d)), uv: v.uv, n };
     });
 
     for (const t of model.tris) {
@@ -69,6 +68,13 @@
       }
     }
     ctx.putImageData(img, 0, 0);
+    if (opts.marker) { // where the top of a normal-sized Mario would be
+      const y = Math.round(ground - b.h * s * Math.cos(view.pitch)) + 0.5, d = Math.max(1, Math.round(W / 300));
+      ctx.save(); ctx.strokeStyle = "rgba(255,255,255,.55)"; ctx.lineWidth = d; ctx.setLineDash([6 * d, 5 * d]);
+      ctx.beginPath(); ctx.moveTo(W * 0.12, y); ctx.lineTo(W * 0.88, y); ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,.7)"; ctx.font = `${11 * d}px system-ui, sans-serif`; ctx.fillText(opts.marker, W * 0.12, y - 5 * d);
+      ctx.restore();
+    }
   }
   root.N64Render = { draw };
 })(typeof window !== "undefined" ? window : globalThis);

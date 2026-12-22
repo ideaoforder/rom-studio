@@ -362,6 +362,16 @@ function renderSlots() {
       el("button", { type: "button", class: "btn", disabled: !edited, onclick: () => { checkpoint(); retint(td, S.tints[td.id], null); delete S.tints[td.id]; changed(); } }, "Reset")));
   }
 }
+// Size and Shape in the preview: the profile's preview.scaleBy names abilities whose option scales him (`scale`
+// uniformly, `xyz` per axis); their factors multiply.
+function previewScale() {
+  const k = [1, 1, 1];
+  for (const id of (S.P.preview && S.P.preview.scaleBy) || []) {
+    const a = abilityDefs().find(x => x.id === id), o = a && a.options.find(x => x.id === abilityOf(a)); if (!o) continue;
+    for (let i = 0; i < 3; i++) k[i] *= o.xyz ? o.xyz[i] : o.scale;
+  }
+  return k;
+}
 // preview modes (the cap power-ups); each model is read once
 const modes = () => (S.P && S.P.preview && S.P.preview.modes) || {};
 function setMode(m) {
@@ -384,7 +394,8 @@ function renderMario() {
     if (mt.hex !== h) { mt.hex = h; const w = N64Rom.hexWords(h), px = new Uint8ClampedArray(w.length * 4); w.forEach((x, i) => px.set([...rgbOf(x), x & 1 ? 255 : 0], i * 4)); mt.edited = px; }
     mt.px = mt.edited;
   }
-  N64Render.draw(c, S.model, (id, role) => cur(byId[id])[role].match(/../g).map(x => parseInt(x, 16)), S.view);
+  const k = previewScale();
+  N64Render.draw(c, S.model, (id, role) => cur(byId[id])[role].match(/../g).map(x => parseInt(x, 16)), S.view, { scale: k, marker: k.some(x => Math.abs(x - 1) > 1e-6) ? "normal height" : null });
 }
 let spin = 0; // turns slowly until someone touches him
 function spinMario(t) {
@@ -437,7 +448,7 @@ function renderAbilities() {
     let control, hint = "";
     if (a.kind === "choice") {
       control = el("div", { class: "seg", role: "group", "aria-label": a.label }, ...a.options.map(o => el("button", { type: "button", "aria-pressed": String(o.id === v), onclick: () => setAbility(a, o.id) }, o.label)));
-      hint = a.options.find(o => o.id === v)?.hint || "";
+      hint = a.options.find(o => o.id === v)?.hint || (v !== a.default ? a.hint || "" : "");
     } else if (a.kind === "number") {
       const n = el("input", { type: "number", min: a.min, max: a.max, step: 1, value: v, "aria-label": a.label, class: "num" });
       n.addEventListener("change", e => { const x = Math.round(+e.target.value); if (x >= a.min && x <= a.max) setAbility(a, x); else e.target.value = abilityOf(a); });

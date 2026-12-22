@@ -100,14 +100,20 @@ module N64Studio
   def f32hi(v) = (([v].pack("g").unpack1("N") + 0x8000) >> 16) & 0xFFFF
 
   def ability_writes(a, value)
+    imm = ->(at, v) { [at + 2, [v].pack("n")] }
     case a["kind"]
     when "choice"
       o = a["options"].find { |x| x["id"] == value } || a["options"].find { |x| x["id"] == a["default"] }
-      (a["floats"] || []).map { |f| [f["at"], f32hi(f["divide"] ? f["base"].to_f / o["scale"] : f["base"] * o["scale"].to_f)] }
+      factor = ->(w) { (w["axis"].nil? ? o["scale"] : o["xyz"][w["axis"]]).to_f }
+      (a["floats"] || []).map { |f| imm.(f["at"], f32hi(f["divide"] ? f["base"] / factor.(f) : f["base"] * factor.(f))) } +
+        (a["values"] || []).map do |v|
+          n = (v["base"] * factor.(v)).round
+          [v["at"], (0...v["bytes"]).map { |i| (n >> (8 * (v["bytes"] - 1 - i))) & 255 }.pack("C*")]
+        end
     when "number"
       n = value.to_f.round.clamp(a["min"], a["max"])
-      (a["ints"] || []).map { |i| [i["at"], n & 0xFFFF] }
-    when "toggle" then (a["ints"] || []).map { |i| [i["at"], value ? i["on"] : i["off"]] }
+      (a["ints"] || []).map { |i| imm.(i["at"], n & 0xFFFF) }
+    when "toggle" then (a["ints"] || []).map { |i| imm.(i["at"], value ? i["on"] : i["off"]) }
     else []
     end
   end
@@ -137,7 +143,7 @@ module N64Studio
       v = abil[a["id"]]
       next if v.nil? || v == a["default"]
 
-      ability_writes(a, v).each { |at, imm| out[at + 2, 2] = [imm].pack("n") }
+      ability_writes(a, v).each { |at, bytes| out[at, bytes.bytesize] = bytes }
     end
     out[0x10, 8] = crc(out).pack("N2")
     out

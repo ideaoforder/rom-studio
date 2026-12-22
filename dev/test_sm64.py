@@ -72,7 +72,7 @@ with sync_playwright() as p:
     pg.evaluate("cancelAnimationFrame(spin); spin = -1; S.view = { yaw: -0.5, pitch: 0.12 }; renderMario()")
     before = pix()
     pg.get_by_role("button", name="Green (Luigi)").click(); pg.evaluate("renderMario()"); after = pix()
-    check("preview draws Mario; the Luigi preset turns his red to green", before[0] > 20000 and before[1] > 3000 and after[2] > 3000 and after[1] < before[1] // 3, (before, after))
+    check("preview draws Mario; the Luigi preset turns his red to green", before[0] > 6000 and before[1] > 1500 and after[2] > 1200 and after[1] < before[1] // 3, (before, after))
     pg.click("#btnUndo")
     # pictures that carry colours: the moustache and sideburns follow the hair; eye colour recolours only the irises
     setc = lambda i, h: pg.locator(".slot").nth(i).locator("input[type=color]").nth(0).evaluate(f"(e) => {{ e.value = '{h}'; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }}")
@@ -141,7 +141,7 @@ with sync_playwright() as p:
     pg.evaluate("cancelAnimationFrame(spin); spin = -1; S.view = { yaw: -0.5, pitch: 0.12 }; renderMario()")
     g = pg.evaluate("""(() => { const c = $('#mario'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0, gold = 0;
       for (let i = 0; i < d.length; i += 4) if (d[i + 3]) { n++; if (d[i] >= d[i + 1] && d[i + 1] >= d[i + 2]) gold++; } return [n, gold]; })()""")
-    check("the metal preview turns gold", g[0] > 15000 and g[1] > g[0] * 0.8, g)
+    check("the metal preview turns gold", g[0] > 6000 and g[1] > g[0] * 0.8, g)
     pg.locator("#texList button", has_text="Wing cap: wing").first.click()
     check("picking a wing picture shows Wing cap", pg.evaluate("S.mode") == "wing")
     pg.evaluate("S.ink = wordOf(255, 60, 60); renderPictures()"); pg.click("#btnTexTint")
@@ -180,8 +180,12 @@ with sync_playwright() as p:
     check("the preview shows the painted emblem (no red M on the green cap)", reds < 20, reds)
     pg.evaluate(f"S.textures.metal = {json.dumps(power['metal'])}; S.textures.wing = {json.dumps(power['wing'])}; changed()")
     # abilities: the tab, saved in the character, in the built ROM
+    pg.click("button[data-tab=abilities]")
+    pg.locator(".ability", has_text="Size").get_by_role("button", name="Big", exact=True).click(); pg.locator(".ability", has_text="Shape").get_by_role("button", name="Tall", exact=True).click()
+    check("Size and Shape scale the preview", [round(v, 4) for v in pg.evaluate("previewScale()")] == [1.125, 1.4375, 1.125] and pg.evaluate("S.abilities.size") == "big", pg.evaluate("previewScale()"))
+    pg.click("#btnUndo"); pg.click("#btnUndo"); pg.evaluate("S.redo = []; updButtons()"); pg.click("button[data-tab=colours]")
     before_ab = pg.evaluate("S.abilities")
-    check("the Luigi preset brings Higher jumps and Floaty falling", before_ab == {"jump": "higher", "gravity": "floaty"}, before_ab)
+    check("the Luigi preset brings Higher jumps, Floaty falling and Tall", before_ab == {"jump": "higher", "gravity": "floaty", "shape": "tall"}, before_ab)
     pg.click("button[data-tab=abilities]"); pg.get_by_role("button", name="Super high").click(); pg.get_by_role("button", name="Super fast").click()
     pg.locator("[aria-label=more]").click(); pg.locator(".ability", has_text="Never run out").locator("input").check()
     want = {**before_ab, "jump": "super", "speed": "super", "lives": 5, "endless": True}
@@ -228,24 +232,30 @@ if n64.available():
     from concurrent.futures import ThreadPoolExecutor
     NAV = ["100 103 10 0 0", "160 163 10 0 0", "220 223 10 0 0", "300 309 0 -80 0", "310 313 0 0 80", "330 332 80 0 0"] + [f"{f} {f+2} 80 0 0" for f in range(340, 1911, 30)]
     ACT, Y, SPD, LIVES = "u32:0x8033B17C", "f32:0x8033B1B0", "f32:0x8033B1C4", "s8:0x8033B21D"
+    OBJ = 0x8034B888  # Mario's object (MarioState.marioObj, checked below): scale at +0x2C, hitbox radius/height at +0x1F8
+    BODY = ["u32:0x8033B1F8"] + [f"f32:{hex(OBJ + o)}" for o in (0x2C, 0x30, 0x34, 0x1F8, 0x1FC)]
     def measure(rom):
-        rows = {r[0]: r for r in n64.run(rom, NAV + ["2000 2040 80 0 0", "2100 2160 0 0 80", "poke 2200 u16 0x8033B21E 0x00FF"], 2600, [ACT, Y, SPD, LIVES])}
+        rows = {r[0]: r for r in n64.run(rom, NAV + ["2000 2040 80 0 0", "2100 2160 0 0 80", "poke 2200 u16 0x8033B21E 0x00FF"], 2600, [ACT, Y, SPD, LIVES] + BODY)}
         if 1999 not in rows or int(rows[1999][1]) != 0x0C400201: return {"error": f"not standing still at 1999: {hex(int(rows[1999][1])) if 1999 in rows else 'no frames'}"}
         g = rows[1999][2]
         return {"jump": round(max(rows[f][2] for f in range(2000, 2090)) - g, 1), "air": sum(1 for f in range(2000, 2095) if rows[f][2] > g + .5),
-                "speed": round(max(rows[f][3] for f in range(2100, 2165)), 2), "lives": (int(rows[1999][4]), int(rows[2599][4]))}
+                "speed": round(max(rows[f][3] for f in range(2100, 2165)), 2), "lives": (int(rows[1999][4]), int(rows[2599][4])),
+                "obj": int(rows[1999][5]), "scale": [round(v, 3) for v in rows[1999][6:9]], "hitbox": rows[1999][9:11]}
     def ability_rom(ab):  # built by the page's own code, so the bytes are the ones a download gets
         js = f"""global.window = global; window.N64_PROFILES = []; for (const f of ["lib/rom.js", "profiles/sm64.js"]) require("{REPO}/n64/" + f);
           const fs = require("fs"); process.stdout.write(Buffer.from(N64Rom.build(N64_PROFILES[0], new Uint8Array(fs.readFileSync("{T}/clean.z64")), {{ abilities: {json.dumps(ab)} }})));"""
         return subprocess.run(["node", "-e", js], capture_output=True, check=True).stdout
-    cases = {"clean": {}, "luigi": {"jump": "higher", "gravity": "floaty"}, "fast": {"speed": "fast", "lives": 10, "endless": True}}
+    cases = {"clean": {}, "luigi": {"jump": "higher", "gravity": "floaty"}, "fast": {"speed": "fast", "lives": 10, "endless": True},
+             "tiny_tall": {"size": "tiny", "shape": "verytall"}}
     with ThreadPoolExecutor(2) as ex: got = dict(zip(cases, ex.map(lambda ab: measure(ability_rom(ab) if ab else z64), cases.values())))
-    c, l, f = got["clean"], got["luigi"], got["fast"]
+    c, l, f, t = got["clean"], got["luigi"], got["fast"], got["tiny_tall"]
     print("   measured:", got)
     check("clean: jump, run, a life lost", c.get("jump", 0) > 200 and 31 < c.get("speed", 0) < 33 and c.get("lives") == (4, 3), c)
     check("Higher + Floaty: higher and longer in the air", "error" not in l and l["jump"] > c["jump"] * 1.4 and l["air"] > c["air"] + 5, l)
     check("Fast: faster running", "error" not in f and f["speed"] > c["speed"] + 3, f)
     check("Lives at the start = 10, and Never run out keeps them", f.get("lives") == (10, 10), f.get("lives"))
+    check("clean: Mario's object, scale 1, hitbox 37 x 160", c.get("obj") == OBJ and c.get("scale") == [1, 1, 1] and c.get("hitbox") == [37, 160], (c.get("obj"), c.get("scale"), c.get("hitbox")))
+    check("Tiny + Very tall: hitbox halved, stretched every frame, still standing and jumping", "error" not in t and t["obj"] == OBJ and t["hitbox"] == [19, 80] and t["scale"] == [0.75, 1.352, 0.75] and abs(t["jump"] - c["jump"]) < 1 and t["lives"] == (4, 3), t)
 else: print("SKIP abilities in the game (needs cc, libmupen64plus-dev, mupen64plus-video-rice, xvfb-run)")
 
 # 4. boot both builds and compare the attract demo

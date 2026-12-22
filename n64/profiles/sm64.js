@@ -54,6 +54,23 @@ window.N64_PROFILES.push({
       // update_walking_speed: top speed 32, the 48 limit, and the 43 in "speed += 1.1 - speed / 43" (without it, speeding
       // up stalls near 47); update_mario_joystick_inputs: stick / 2.0 (the stick alone tops out at 32)
       floats: [{ at: 0x20280, base: 32 }, { at: 0x203CC, base: 48 }, { at: 0x203E8, base: 48 }, { at: 0x20364, base: 43 }, { at: 0xE9AC, base: 2, divide: true }] },
+    { id: "size", label: "Size", kind: "choice", default: "normal",
+      options: [{ id: "tiny", label: "Tiny", scale: 0.5, hint: "looks and hitbox" }, { id: "small", label: "Small", scale: 0.75, hint: "looks and hitbox" }, { id: "normal", label: "Normal", scale: 1 }, { id: "big", label: "Big", scale: 1.25, hint: "may poke through low ceilings" }],
+      // how he looks: mario_geo's GEO_SCALE (16384 = 0.25) and his shadow (GEO_SHADOW size 100), raw in geo segment 0x17;
+      // how big he is: bhvMario's SET_HITBOX(37, 160), the hitbox height set every frame (160, 100 crouching), and the
+      // wall checks (height, radius) when walking (30, 24 / 60, 50) and in the air (150, 50 / 30, 50).
+      // The ceiling checks (160) stay: bigger ones could leave Big Mario stuck where he can't stand up.
+      values: [{ at: 0x12A794, base: 16384, bytes: 4 }, { at: 0x12A78A, base: 100, bytes: 2 }, { at: 0x21CCD4, base: 37, bytes: 2 }, { at: 0x21CCD6, base: 160, bytes: 2 }],
+      floats: [{ at: 0xF6EC, base: 160 }, { at: 0xF6D4, base: 100 },
+        { at: 0x10B1C, base: 30 }, { at: 0x10B24, base: 24 }, { at: 0x10B30, base: 60 }, { at: 0x10B38, base: 50 },
+        { at: 0x110D4, base: 150 }, { at: 0x110DC, base: 50 }, { at: 0x110E8, base: 30 }, { at: 0x110F0, base: 50 }] },
+    { id: "shape", label: "Shape", kind: "choice", default: "normal",
+      options: [{ id: "normal", label: "Normal", xyz: [1, 1, 1] }, { id: "tall", label: "Tall", xyz: [0.9, 1.15, 0.9] }, { id: "verytall", label: "Very tall", xyz: [0.75, 1.35, 0.75] },
+        { id: "bigwide", label: "Big & wide", xyz: [1.3, 1.1, 1.3] }, { id: "wide", label: "Short & wide", xyz: [1.25, 0.8, 1.25] }, { id: "skinny", label: "Skinny", xyz: [0.7, 1, 0.7] }],
+      hint: "only how he looks",
+      // squish_mario_model puts his scale back to (1, 1, 1) every frame he isn't squished: here, (x, y, z) of the shape.
+      // Only how he looks; getting squashed by a Thwomp still plays, then he springs back to this shape.
+      floats: [{ at: 0xE5BC, base: 1, axis: 0 }, { at: 0xE5C0, base: 1, axis: 1 }, { at: 0xE5C8, base: 1, axis: 2 }] },
     { id: "lives", label: "Lives at the start", kind: "number", default: 4, min: 1, max: 99,
       ints: [{ at: 0x10018 }] }, // init_mario_from_save_file: numLives = 4
     { id: "endless", label: "Never run out of lives", kind: "toggle", default: false,
@@ -71,14 +88,14 @@ window.N64_PROFILES.push({
   // geo = mario_geo_load_body; anim = the Mario animation table, MARIO_ANIM_IDLE_HEAD_LEFT (0xC3), first frame.
   // modes: the cap power-ups. Wing cap = the normal body with the cap's wings (hidden by the game otherwise);
   // metal cap = mario_metal_geo_body (0x17001AC4), the metal picture wrapped all over him.
-  preview: { segments: { "04": "mario", "17": 0x1279B0 }, geo: 0x17002CE0, anim: { table: 0x4EC000, index: 0xC3, frame: 0 },
+  preview: { segments: { "04": "mario", "17": 0x1279B0 }, geo: 0x17002CE0, anim: { table: 0x4EC000, index: 0xC3, frame: 0 }, scaleBy: ["size", "shape"],
     modes: { normal: { label: "Normal", geo: 0x17002CE0 }, wing: { label: "Wing cap", geo: 0x17002CE0, wings: true }, metal: { label: "Metal cap", geo: 0x17001AC4 } } },
   // main colours; shades are half of each (as in the game)
   presets: {
     "Original": {},
-    "Green (Luigi)": { cap: "00A000", overalls: "0000A0", abilities: { jump: "higher", gravity: "floaty" } },
-    "Yellow & purple (Wario)": { cap: "FFE000", overalls: "8000B0", shoes: "008000" },
-    "Purple & black (Waluigi)": { cap: "7000C0", overalls: "303030", shoes: "F08000" },
+    "Green (Luigi)": { cap: "00A000", overalls: "0000A0", abilities: { jump: "higher", gravity: "floaty", shape: "tall" } },
+    "Yellow & purple (Wario)": { cap: "FFE000", overalls: "8000B0", shoes: "008000", abilities: { shape: "bigwide" } },
+    "Purple & black (Waluigi)": { cap: "7000C0", overalls: "303030", shoes: "F08000", abilities: { shape: "verytall" } },
     "Fire": { cap: "FFFFFF", overalls: "FF0000" },
     "Gold": { cap: "FFC020", overalls: "C08000", gloves: "FFE080", shoes: "805000" },
   },

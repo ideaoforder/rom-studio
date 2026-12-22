@@ -75,16 +75,23 @@
   const texWords = (segs, t) => { const d = segs[t.seg], o = new Uint16Array(t.w * t.h); for (let i = 0; i < o.length; i++) o[i] = (d[t.at + 2 * i] << 8) | d[t.at + 2 * i + 1]; return o; };
   const wordsHex = w => Array.from(w, x => x.toString(16).padStart(4, "0")).join("").toUpperCase();
   const hexWords = h => Uint16Array.from(h.match(/..../g), x => parseInt(x, 16));
-  // Abilities: rewrite instruction immediates in the code. "float": the top 16 bits of a float constant (a `lui`), rounded
-  // to the nearest value whose low 16 bits are zero; "int": an `addiu` immediate. Returns [romOffset, imm16] pairs.
+  // Abilities. In the code: "floats" = the top 16 bits of a float constant (a `lui`), rounded to the nearest value whose
+  // low 16 bits are zero; "ints" = an `addiu`/`li` immediate (both at `at` + 2). In data: "values" = a big-endian number
+  // of `bytes` bytes at `at`, round(base × factor). A choice's factor is its option's `scale` (÷ with `divide`), or
+  // `xyz[axis]` for writes with an axis. Returns [romOffset, [bytes]] pairs.
   const f32hi = v => { const b = new DataView(new ArrayBuffer(4)); b.setFloat32(0, v); return ((b.getUint32(0) + 0x8000) >>> 16) & 0xFFFF; };
   function abilityWrites(a, value) {
+    const imm = (at, v) => [at + 2, [(v >> 8) & 255, v & 255]];
     if (a.kind === "choice") {
       const o = a.options.find(x => x.id === value) || a.options.find(x => x.id === a.default);
-      return (a.floats || []).map(f => [f.at, f32hi(f.divide ? f.base / o.scale : f.base * o.scale)]);
+      const factor = w => w.axis != null ? o.xyz[w.axis] : o.scale;
+      return [
+        ...(a.floats || []).map(f => imm(f.at, f32hi(f.divide ? f.base / factor(f) : f.base * factor(f)))),
+        ...(a.values || []).map(v => { const n = Math.round(v.base * factor(v)); return [v.at, Array.from({ length: v.bytes }, (_, i) => Math.floor(n / 2 ** (8 * (v.bytes - 1 - i))) & 255)]; }),
+      ];
     }
-    if (a.kind === "number") { const n = Math.max(a.min, Math.min(a.max, Math.round(+value))); return (a.ints || []).map(i => [i.at, n & 0xFFFF]); }
-    if (a.kind === "toggle") return (a.ints || []).map(i => [i.at, value ? i.on : i.off]);
+    if (a.kind === "number") { const n = Math.max(a.min, Math.min(a.max, Math.round(+value))); return (a.ints || []).map(i => imm(i.at, n & 0xFFFF)); }
+    if (a.kind === "toggle") return (a.ints || []).map(i => imm(i.at, value ? i.on : i.off));
     return [];
   }
   // state: {colors: {slotId: {main: "RRGGBB", shade: "RRGGBB"}}, textures: {textureId: hex}, abilities: {id: value}}
@@ -95,7 +102,7 @@
     const colors = state.colors || {}, texs = state.textures || {};
     const touched = new Set([...P.colors.filter(c => colors[c.id]), ...(P.textures || []).filter(t => texs[t.id])].map(c => c.seg));
     const abil = state.abilities || {}, writes = (P.abilities || []).filter(a => abil[a.id] != null && abil[a.id] !== a.default).flatMap(a => abilityWrites(a, abil[a.id]));
-    const patch = out => { for (const [at, v] of writes) { out[at + 2] = v >> 8; out[at + 3] = v & 255; } fixCrc(out); return out; };
+    const patch = out => { for (const [at, bytes] of writes) out.set(bytes, at); fixCrc(out); return out; };
     if (!touched.size) return patch(rom.slice());
     const out = new Uint8Array(P.rom.grow_to); out.set(rom);
     for (const s of P.segments) {

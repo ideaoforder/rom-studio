@@ -8,6 +8,7 @@
 //             0x10 Start, 0x20 Z, 0x40 B, 0x80 A, 0x1000 R; stick -80..80). Later lines win. '#' starts a comment.
 //             "poke FRAME TYPE ADDR VALUE" writes memory at the start of that frame (TYPE: u8, u16, u32; e.g. setting
 //             Mario's health to nothing, to test what happens when he dies).
+//             "shot FRAME" saves a screenshot of that frame (as the core names it, in $HOME's mupen64plus screenshot folder).
 //     FRAMES: how many frames to run.
 //     WATCH:  what to print each frame: "f32:ADDR", "u32:ADDR", "s16:ADDR", "u16:ADDR", "s8:ADDR", "u8:ADDR"
 //             (ADDR = a KSEG0 address like 0x8033B1B0). Output: "frame v1 v2 ...", one line per frame.
@@ -29,6 +30,7 @@ typedef struct { int from, to; unsigned buttons; int x, y; } Step;
 static Step steps[4096]; static int nsteps;
 typedef struct { int frame; char type[4]; uint32_t addr, value; } Poke;
 static Poke pokes[256]; static int npokes;
+static int shots[64], nshots;
 static unsigned cur_buttons; static int cur_x, cur_y;
 typedef struct { char type[4]; uint32_t addr; } Watch;
 static Watch watch[32]; static int nwatch;
@@ -80,6 +82,7 @@ static void on_frame(unsigned int n) {
   static int started;
   if (!started) { int off = 0; started = 1; doCommand(M64CMD_CORE_STATE_SET, M64CORE_SPEED_LIMITER, &off); } // as fast as it goes
   for (int i = 0; i < npokes; i++) if (pokes[i].frame == (int)n) poke(&pokes[i]);
+  for (int i = 0; i < nshots; i++) if (shots[i] == (int)n) doCommand(M64CMD_TAKE_NEXT_SCREENSHOT, 0, NULL);
   // the input for the next frame
   cur_buttons = 0; cur_x = cur_y = 0;
   for (int i = 0; i < nsteps; i++) if ((int)n >= steps[i].from && (int)n <= steps[i].to) { cur_buttons = steps[i].buttons; cur_x = steps[i].x; cur_y = steps[i].y; }
@@ -109,6 +112,7 @@ int main(int argc, char **argv) {
     char *h = strchr(line, '#'); if (h) *h = 0;
     Poke pk; char ty[8];
     if (sscanf(line, " poke %d %3s %i %i", &pk.frame, ty, (int *)&pk.addr, (int *)&pk.value) == 4) { snprintf(pk.type, 4, "%s", ty); if (npokes < 256) pokes[npokes++] = pk; continue; }
+    int sf_; if (sscanf(line, " shot %d", &sf_) == 1) { if (nshots < 64) shots[nshots++] = sf_; continue; }
     Step st; if (sscanf(line, "%d %d %x %d %d", &st.from, &st.to, &st.buttons, &st.x, &st.y) == 5) steps[nsteps++] = st;
   }
   fclose(sf);
