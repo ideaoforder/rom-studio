@@ -91,10 +91,12 @@ window.N64_PROFILES.push({
       floats: [{ at: 0xD734, base: 42 }] },                        // a lui loading a float: the top half of base × scale (÷ with divide: true)
     { id: "lives", kind: "number", default: 4, min: 1, max: 99, ints: [{ at: 0x10018 }] },        // an addiu/li immediate
     { id: "endless", kind: "toggle", default: false, ints: [{ at: 0x14CA4, on: 0, off: 0xFFFF }] } ],
-  parts: [{ id: "hat", label: "Hat", seg: "mario", lists: [0x040116F8],   // display lists whose vertices are the piece
-             points: [0x127D58],                                          // ROM offsets of s16 x,y,z that sit on it (geo nodes)
-             controls: [{ id: "height", label: "Height", min: 0.6, max: 2.2,  // a factor, 1 = as is
-                          ops: [{ axes: [0], pivot: [150, 0, 0], where: [[0, ">", 150]] }] }] }],  // where: on original positions
+  hat: { seg: "mario", caps: [0x040116F8], drop: [0x040112B0],   // the cap lists a hat replaces; lists to empty (emblem)
+         fold: { axis: 1, max: 88 },                                // cap vertices past this fold back (the cap stays under)
+         lights: { under: 0x78, hat: 0x18 },                        // Lights1 offsets: the leftover cap, the hat
+         spare: [[0x4890, 0x7890]],                                 // room in the segment the game never uses
+         wings: [0x127D58] },                                       // ROM offsets of s16 x,y,z that move to the hat's anchor
+  // hats: [{ id, label, wings: [x, y, z], batches: [{ v: "<Vtx hex, up to 16>", t: [a, b, c, ...] }] }], generated (dev/gen_hats.rb)
   preview: { segments: { "04": "mario", "17": 0x1279B0 },         // segment number -> a profile segment id, or a raw ROM offset
              geo: 0x17002CE0,                                     // the geo layout to draw (segmented address)
              anim: { table: 0x4EC000, index: 0xC3, frame: 0 } },  // the pose: an animation table entry and frame

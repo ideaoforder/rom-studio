@@ -197,22 +197,26 @@ with sync_playwright() as p:
     check("abilities belong to the character", new_ab == {} and pg.evaluate("S.abilities") == ab, (new_ab, pg.evaluate("S.abilities")))
     pg.locator("#chars .char", has_text="New character").click(); pg.click("#btnCharDel"); pg.wait_for_timeout(100); pg.locator("#chars .char", has_text=me).first.click()
     pg.evaluate(f"S.abilities = {json.dumps(ab)}; changed()")
-    # parts: the hat's sliders reshape the preview, save in the character, and build (wings follow the hat)
-    pg.click("button[data-tab=parts]")
+    # hat: a ready-made hat in place of the cap, in the preview, the character and the build
+    pg.click("button[data-tab=hat]")
     top = lambda: pg.evaluate("(() => { setMode(S.mode); renderMario(); return Math.max(...S.model.verts.map(v => v.p[1])); })()")
-    t0 = top()
-    slide = lambda label, v: pg.locator(f"input[aria-label='Hat: {label}']").evaluate(f"(e) => {{ e.value = {v}; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }}")
-    slide("Height", 2); slide("Brim", 1.5)
-    check("hat sliders reshape the preview (a taller crown)", pg.evaluate("S.parts") == {"hat": {"height": 2, "brim": 1.5}} and top() > t0 + 60, (pg.evaluate("S.parts"), t0, top()))
-    pg.click("#btnUndo"); check("Undo takes one slider back", pg.evaluate("S.parts") == {"hat": {"height": 2}}); pg.click("#btnRedo")
-    pg.click("#btnCharCopy"); check("parts are saved in the character", pg.evaluate("charStore().list.find(c => c.id === S.charId).parts") == {"hat": {"height": 2, "brim": 1.5}})
+    t0, n0 = top(), pg.evaluate("S.model.tris.length")
+    names = pg.locator("#hatRows button").all_text_contents()
+    check("the Hat tab lists his own cap and the ready-made hats", names[0] == "His own cap" and len(names) == 1 + pg.evaluate("S.P.hats.length") >= 9, names)
+    pg.get_by_role("button", name="Top hat").click()
+    check("a top hat in the preview (taller, more triangles)", pg.evaluate("S.hat") == "tophat" and top() > t0 + 150 and pg.evaluate("S.model.tris.length") > n0 + 100, (t0, top()))
+    pg.click("#btnUndo"); check("Undo takes the hat off", pg.evaluate("S.hat") == ""); pg.click("#btnRedo")
+    pg.click("#btnCharCopy"); check("the hat is saved in the character", pg.evaluate("charStore().list.find(c => c.id === S.charId).hat") == "tophat")
     pg.click("#btnCharDel"); pg.wait_for_timeout(100); pg.locator("#chars .char", has_text=me).first.click()
-    pg.click("button[data-tab=parts]"); slide("Height", 2); slide("Brim", 1.5); slide("Width", 1.2)  # Width (and Size) move the wings; Height and Brim don't reach them
+    pg.click("button[data-tab=hat]"); pg.get_by_role("button", name="Elf's hat").click()
+    fits = pg.evaluate("S.P.hats.map(h => { try { return N64Rom.applyHat(S.P, S.segs.mario.slice(), h.id).length === S.segs.mario.length; } catch (e) { return e.message; } })")
+    check("every hat fits in the spare room (Mario's data keeps its size)", all(f is True for f in fits), fits)
     pg.click("button[data-tab=colours]")
     z, x, cfg, js, rb, r = download(pg, "edit")
-    hat_v = 0x800000 + 0x10750  # the first cap vertex in the raw segment copy; the left wing node in geo
-    check("the reshaped hat in the built ROM: cap points and the wings moved, Ruby == page", js == rb and js[0x127D58:0x127D5E] != z64[0x127D58:0x127D5E]
-          and len([i for i in range(46) if js[hat_v + 16 * i:hat_v + 16 * i + 6] != bytes(pg.evaluate(f"Array.from(S.segs.mario.subarray({0x10750 + 16 * i}, {0x10750 + 16 * i + 6}))"))]) > 10)
+    seg = js[0x800000:0x800000 + 0x35378]
+    check("the hat in the built ROM: same-size segment, cap lists call the hat, emblems empty, wings moved, Ruby == page",
+          js == rb and js[0x2ABCA8:0x2ABCAC] == (0x800000 + 0x35378).to_bytes(4, "big") and seg[0x116F8] == 0x06 and seg[0x18370] == 0x06
+          and seg[0x112B0] == 0xB8 and seg[0x18270] == 0xB8 and js[0x127D58:0x127D5E] != z64[0x127D58:0x127D5E])
     check("abilities in the built ROM (Ruby == page)", js == rb and js[0xD736:0xD738] != z64[0xD736:0xD738] and js[0x1001A:0x1001C] == bytes([0, 5]) and js[0x14CA6:0x14CA8] == bytes([0, 0]), (js == rb, js[0xD736:0xD738].hex(), js[0x1001A:0x1001C].hex(), js[0x14CA6:0x14CA8].hex()))
     check("power-up pictures in the built ROM", js[0x800000 + 0x90:0x800000 + 0x1090].hex().upper() == power["metal"] and js[0x800000 + 0x8090:0x800000 + 0x9090].hex().upper() == power["wing"])
     check("Ruby build == browser build", r.returncode == 0 and js == rb, r.stderr[-300:])
@@ -260,9 +264,13 @@ if n64.available():
         js = f"""global.window = global; window.N64_PROFILES = []; for (const f of ["lib/rom.js", "profiles/sm64.js"]) require("{REPO}/n64/" + f);
           const fs = require("fs"); process.stdout.write(Buffer.from(N64Rom.build(N64_PROFILES[0], new Uint8Array(fs.readFileSync("{T}/clean.z64")), {{ abilities: {json.dumps(ab)} }})));"""
         return subprocess.run(["node", "-e", js], capture_output=True, check=True).stdout
+    def hat_rom(st):
+        js = f"""global.window = global; window.N64_PROFILES = []; for (const f of ["lib/rom.js", "profiles/sm64.js", "profiles/sm64_hats.js"]) require("{REPO}/n64/" + f);
+          const fs = require("fs"); process.stdout.write(Buffer.from(N64Rom.build(N64_PROFILES[0], new Uint8Array(fs.readFileSync("{T}/clean.z64")), {json.dumps(st)})));"""
+        return subprocess.run(["node", "-e", js], capture_output=True, check=True).stdout
     cases = {"clean": {}, "luigi": {"jump": "higher", "gravity": "floaty"}, "fast": {"speed": "fast", "lives": 10, "endless": True},
-             "tiny_tall": {"size": "tiny", "shape": "verytall"}}
-    with ThreadPoolExecutor(2) as ex: got = dict(zip(cases, ex.map(lambda ab: measure(ability_rom(ab) if ab else z64), cases.values())))
+             "tiny_tall": {"size": "tiny", "shape": "verytall"}, "hat": "beanie"}  # the biggest hat
+    with ThreadPoolExecutor(2) as ex: got = dict(zip(cases, ex.map(lambda ab: measure(hat_rom({"hat": ab}) if isinstance(ab, str) else ability_rom(ab) if ab else z64), cases.values())))
     c, l, f, t = got["clean"], got["luigi"], got["fast"], got["tiny_tall"]
     print("   measured:", got)
     check("clean: jump, run, a life lost", c.get("jump", 0) > 200 and 31 < c.get("speed", 0) < 33 and c.get("lives") == (4, 3), c)
@@ -271,6 +279,7 @@ if n64.available():
     check("Lives at the start = 10, and Never run out keeps them", f.get("lives") == (10, 10), f.get("lives"))
     check("clean: Mario's object, scale 1, hitbox 37 x 160", c.get("obj") == OBJ and c.get("scale") == [1, 1, 1] and c.get("hitbox") == [37, 160], (c.get("obj"), c.get("scale"), c.get("hitbox")))
     check("Tiny + Very tall: hitbox halved, stretched every frame, still standing and jumping", "error" not in t and t["obj"] == OBJ and t["hitbox"] == [19, 80] and t["scale"] == [0.75, 1.352, 0.75] and abs(t["jump"] - c["jump"]) < 1 and t["lives"] == (4, 3), t)
+    check("with the biggest hat the game runs: castle grounds, standing, jumping as usual", "error" not in got["hat"] and abs(got["hat"]["jump"] - c["jump"]) < 1, got["hat"])
 else: print("SKIP abilities in the game (needs cc, libmupen64plus-dev, mupen64plus-video-rice, xvfb-run)")
 
 # 4. boot both builds and compare the attract demo
@@ -283,7 +292,7 @@ if mupen and shutil.which("xvfb-run"):
                         "--gfx", "mupen64plus-video-rice", "--audio", "dummy", "--input", "dummy", "--testshots", "1200", "--sshotdir", d, rom], env=env, capture_output=True)
         fs = sorted(os.listdir(d)); return Image.open(f"{d}/{fs[-1]}").convert("RGB") if fs else None
     # the demo replays recorded input, so abilities would send Mario somewhere else: colours and pictures only here
-    looks = {k: v for k, v in cfg["state"].items() if k != "abilities"}
+    looks = {k: v for k, v in cfg["state"].items() if k not in ("abilities", "hat")}
     js_build = f"""global.window = global; window.N64_PROFILES = []; for (const f of ["lib/rom.js", "profiles/sm64.js"]) require("{REPO}/n64/" + f);
       const fs = require("fs"); fs.writeFileSync("{T}/looks.z64", N64Rom.build(N64_PROFILES[0], new Uint8Array(fs.readFileSync("{T}/clean.z64")), {json.dumps(looks)}));"""
     subprocess.run(["node", "-e", js_build], check=True)

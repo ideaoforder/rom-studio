@@ -118,9 +118,8 @@ module N64Studio
     end
   end
 
-  # parts: reshape pieces of a model (see n64/lib/rom.js for the rules; same arithmetic, same rounding)
+  # hats: a ready-made hat in place of the cap (see n64/lib/rom.js for the layout; byte-identical)
   def s16(d, o) = d[o, 2].unpack1("s>")
-  def r16(v) = (v + 0.5).floor.clamp(-32768, 32767)
 
   def part_vertex_offsets(d, seg_no, lists)
     seen = {}
@@ -146,72 +145,66 @@ module N64Studio
     seen.keys.sort
   end
 
-  def reshape(part, vals, p)
-    q = p.map(&:to_f)
-    k = [1.0, 1.0, 1.0]
-    part["controls"].each do |c|
-      f = vals[c["id"]]
-      next if f.nil? || f == 1
+  def hat_style(p, id) = (p["hats"] || []).find { |h| h["id"] == id }
+  def clean_hat(p, id) = p["hat"] && hat_style(p, id) ? id : ""
 
-      c["ops"].each do |op|
-        next unless (op["where"] || []).all? { |a, cmp, v| cmp == ">" ? p[a] > v : p[a] <= v }
+  def apply_hat(p, d, id)
+    h, style = p["hat"], hat_style(p, id)
+    return d unless h && style
 
-        op["axes"].each do |a|
-          q[a] = op["pivot"][a] + (q[a] - op["pivot"][a]) * f
-          k[a] *= f
-        end
-      end
+    seg_no = p["segments"].find { |s| s["id"] == h["seg"] }["seg"]
+    base = seg_no * 0x1000000
+    axis, max = h["fold"]["axis"], h["fold"]["max"]
+    part_vertex_offsets(d, seg_no, h["caps"]).each { |o| d[o + 2 * axis, 2] = [max].pack("s>") if s16(d, o + 2 * axis) > max }
+    w = ->(a, b) { [a, b].pack("N2") }
+    fin = w.(0xB8000000, 0)
+    call = ->(a) { w.(0x06000000, a) }
+    light = ->(slot) { w.(0x03860010, base + slot + 8) + w.(0x03880010, base + slot) }
+    room = h["spare"].map(&:dup)
+    out = d.b
+    add = lambda do |bytes|
+      r = room.find { |from, to| to - from >= bytes.bytesize } or raise "The #{style['label']} doesn't fit."
+      a = r[0]
+      out[a, bytes.bytesize] = bytes
+      r[0] += (bytes.bytesize + 7) & ~7
+      base + a
     end
-    [q, k]
+    list_bytes = lambda do |a|
+      e = a & 0xFFFFFF
+      e += 8 until d.getbyte(e) == 0xB8
+      d[a & 0xFFFFFF..e + 7]
+    end
+    copies = h["caps"].map { |a| add.(list_bytes.(a)) }
+    list = +"".b
+    style["batches"].each do |b|
+      v = add.([b["v"]].pack("H*"))
+      n = b["v"].size / 32
+      list << w.(0x04000000 | ((n - 1) << 20) | (n * 16), v)
+      b["t"].each_slice(3) { |x, y, z| list << w.(0xBF000000, (x * 10 << 16) | (y * 10 << 8) | z * 10) }
+    end
+    hat_list = add.(list + fin)
+    runs = copies.map { |c| add.(light.(h["lights"]["under"]) + call.(c) + light.(h["lights"]["hat"]) + call.(hat_list) + fin) }
+    h["caps"].each_with_index { |a, i| out[a & 0xFFFFFF, 16] = call.(runs[i]) + fin }
+    (h["drop"] || []).each { |a| out[a & 0xFFFFFF, 8] = fin }
+    out
   end
 
-  def clean_parts(p, parts)
-    (p["parts"] || []).each_with_object({}) do |part, o|
-      v = {}
-      part["controls"].each do |c|
-        f = ((parts || {})[part["id"]] || {})[c["id"]]
-        v[c["id"]] = f if f.is_a?(Numeric) && f != 1 && f >= c["min"] && f <= c["max"]
-      end
-      o[part["id"]] = v unless v.empty?
-    end
-  end
+  def hat_points(p, rom, out, id)
+    h, style = p["hat"], hat_style(p, id)
+    return unless h && style
 
-  def reshape_segment(p, d, seg_id, parts)
-    (p["parts"] || []).each do |part|
-      vals = parts[part["id"]]
-      next if part["seg"] != seg_id || vals.nil?
-
-      seg_no = p["segments"].find { |s| s["id"] == part["seg"] }["seg"]
-      part_vertex_offsets(d, seg_no, part["lists"]).each do |o|
-        q, k = reshape(part, vals, [s16(d, o), s16(d, o + 2), s16(d, o + 4)])
-        d[o, 6] = q.map { |v| r16(v) }.pack("s>3")
-        next if k == [1.0, 1.0, 1.0]
-
-        m = (0..2).map { |i| d[o + 12 + i, 1].unpack1("c") / k[i] }
-        len = Math.sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2])
-        d[o + 12, 3] = m.map { |x| (x / len * 127 + 0.5).floor.clamp(-127, 127) }.pack("c3") if len.positive?
-      end
-    end
-  end
-
-  def reshape_points(p, out, parts)
-    (p["parts"] || []).each do |part|
-      vals = parts[part["id"]]
-      next if vals.nil?
-
-      (part["points"] || []).each do |o|
-        q, = reshape(part, vals, [s16(out, o), s16(out, o + 2), s16(out, o + 4)])
-        out[o, 6] = q.map { |v| r16(v) }.pack("s>3")
-      end
+    (h["wings"] || []).each do |o|
+      x, y, z = style["wings"]
+      out[o, 6] = [x, y, s16(rom, o + 4).negative? ? -z : z].pack("s>3")
     end
   end
 
   def build(p, rom, state)
     colors = state["colors"] || {}
     texs = state["textures"] || {}
-    parts = clean_parts(p, state["parts"])
+    hat = clean_hat(p, state["hat"])
     touched = (p["colors"].select { |c| colors[c["id"]] } + (p["textures"] || []).select { |t| texs[t["id"]] } +
-               (p["parts"] || []).select { |pt| parts[pt["id"]] }).map { |c| c["seg"] }.uniq
+               (hat.empty? ? [] : [p["hat"]])).map { |c| c["seg"] }.uniq
     out = rom.b.dup
     unless touched.empty?
       segs = segments(p, rom)
@@ -222,7 +215,7 @@ module N64Studio
         d = segs[s["id"]].dup
         p["colors"].each { |c| write_slot(d, c, colors[c["id"]]) if c["seg"] == s["id"] && colors[c["id"]] }
         (p["textures"] || []).each { |t| d[t["at"], t["w"] * t["h"] * 2] = [texs[t["id"]]].pack("H*") if t["seg"] == s["id"] && texs[t["id"]] }
-        reshape_segment(p, d, s["id"], parts)
+        d = apply_hat(p, d, hat) if !hat.empty? && p["hat"]["seg"] == s["id"]
         raise "#{s['label']} doesn't fit in the grown ROM." if s["to"] + d.bytesize > out.bytesize
 
         out[s["to"], d.bytesize] = d
@@ -236,7 +229,7 @@ module N64Studio
 
       ability_writes(a, v).each { |at, bytes| out[at, bytes.bytesize] = bytes }
     end
-    reshape_points(p, out, parts)
+    hat_points(p, rom, out, hat)
     out[0x10, 8] = crc(out).pack("N2")
     out
   end
