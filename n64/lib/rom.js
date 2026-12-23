@@ -86,12 +86,14 @@
       const o = a.options.find(x => x.id === value) || a.options.find(x => x.id === a.default);
       const factor = w => w.axis != null ? o.xyz[w.axis] : o.scale;
       return [
+        ...(a.ints || []).map(i => imm(i.at, o.value & 0xFFFF)),
         ...(a.floats || []).map(f => imm(f.at, f32hi(f.divide ? f.base / factor(f) : f.base * factor(f)))),
         ...(a.values || []).map(v => { const n = Math.round(v.base * factor(v)); return [v.at, Array.from({ length: v.bytes }, (_, i) => Math.floor(n / 2 ** (8 * (v.bytes - 1 - i))) & 255)]; }),
       ];
     }
     if (a.kind === "number") { const n = Math.max(a.min, Math.min(a.max, Math.round(+value))); return (a.ints || []).map(i => imm(i.at, n & 0xFFFF)); }
-    if (a.kind === "toggle") return [...(a.ints || []).map(i => imm(i.at, value ? i.on : i.off)), ...(a.bytes || []).map(b => [b.at, [value ? b.on : b.off]])];
+    if (a.kind === "toggle") return [...(a.ints || []).map(i => imm(i.at, value ? i.on : i.off)), ...(a.bytes || []).map(b => [b.at, [value ? b.on : b.off]]),
+      ...(a.patches || []).map(p => [p.at, (value ? p.on : p.off).match(/../g).map(x => parseInt(x, 16))])];
     return [];
   }
   const s16at = (d, o) => ((d[o] << 8) | d[o + 1]) << 16 >> 16, s8 = x => x << 24 >> 24;

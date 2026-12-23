@@ -105,7 +105,8 @@ module N64Studio
     when "choice"
       o = a["options"].find { |x| x["id"] == value } || a["options"].find { |x| x["id"] == a["default"] }
       factor = ->(w) { (w["axis"].nil? ? o["scale"] : o["xyz"][w["axis"]]).to_f }
-      (a["floats"] || []).map { |f| imm.(f["at"], f32hi(f["divide"] ? f["base"] / factor.(f) : f["base"] * factor.(f))) } +
+      (a["ints"] || []).map { |i| imm.(i["at"], o["value"] & 0xFFFF) } +
+        (a["floats"] || []).map { |f| imm.(f["at"], f32hi(f["divide"] ? f["base"] / factor.(f) : f["base"] * factor.(f))) } +
         (a["values"] || []).map do |v|
           n = (v["base"] * factor.(v)).round
           [v["at"], (0...v["bytes"]).map { |i| (n >> (8 * (v["bytes"] - 1 - i))) & 255 }.pack("C*")]
@@ -115,7 +116,8 @@ module N64Studio
       (a["ints"] || []).map { |i| imm.(i["at"], n & 0xFFFF) }
     when "toggle"
       (a["ints"] || []).map { |i| imm.(i["at"], value ? i["on"] : i["off"]) } +
-        (a["bytes"] || []).map { |b| [b["at"], [value ? b["on"] : b["off"]].pack("C")] }
+        (a["bytes"] || []).map { |b| [b["at"], [value ? b["on"] : b["off"]].pack("C")] } +
+        (a["patches"] || []).map { |pt| [pt["at"], [value ? pt["on"] : pt["off"]].pack("H*")] }
     else []
     end
   end

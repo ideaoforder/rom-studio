@@ -80,6 +80,18 @@ window.N64_PROFILES.push({
     // bottomless pits and quicksand still count.
     { id: "invincible", label: "Invincible", kind: "toggle", default: false, hint: "never loses health (pits and quicksand still count)",
       ints: [{ at: 0xF0EC, on: 0, off: 0xFFFC }, { at: 0xF1A4, on: 0, off: 3 }, { at: 0xF1A8, on: 0, off: 1 }, { at: 0xF204, on: 0, off: 0xFFC0 }] },
+    // take_damage_and_knock_back (0x8024D998): after the hit's damage and sound, instead of the knockback action
+    // (drop_and_set_mario_action(m, determine_knockback_action(..), damage)): m->invincTimer = 30 (he blinks for a
+    // second, as after a knockback) and return FALSE, so he keeps doing what he was doing. The big-knockback push
+    // (forwardVel = 40) goes too. Fire, electric shocks and lava still bounce him (they're other interactions).
+    { id: "noknockback", label: "No knockback", kind: "toggle", default: false, hint: "enemies' hits don't push him back (fire and lava still do)",
+      patches: [{ at: 0x8A28, on: "00000000", off: "E5040054" },
+                { at: 0x8A5C, on: "8FAC0028240D001EA58D00261000000B00001025", off: "8FAC002C8FA400280C0934AF8D85018000408025" }] },
+    // init_mario: flags = MARIO_NORMAL_CAP | MARIO_CAP_ON_HEAD (0x11, the li at ROM 0xFB98) plus the special
+    // caps' flags (wing 0x08, metal 0x04, vanish 0x02). With capTimer 0 they never run out; set again every level and life.
+    { id: "powerup", label: "Start with", kind: "choice", default: "none", ints: [{ at: 0xFB98 }],
+      options: [{ id: "none", label: "His cap", value: 0x11 }, { id: "wing", label: "Wing cap", value: 0x19 }, { id: "metal", label: "Metal cap", value: 0x15 },
+                { id: "vanish", label: "Vanish cap", value: 0x13 }, { id: "wingmetal", label: "Wing + Metal", value: 0x1D }] },
     // Bosses' health, from 3 hits (Wiggler and Eyerok's hands: their own counting) down to 1: King Bob-omb and the
     // Whomp King (SET_INT(oHealth, 3) in their behaviours, and o->oHealth = 3 where they reset), the Big Boos (oHealth = 3),
     // Bowser's last fight (sBowserHealth { 1, 1, 3 }), Eyerok's and Wiggler's hitboxes (health 4 -> 2). Ordinary
