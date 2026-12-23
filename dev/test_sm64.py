@@ -198,11 +198,30 @@ with sync_playwright() as p:
     check("abilities belong to the character", new_ab == {} and pg.evaluate("S.abilities") == ab, (new_ab, pg.evaluate("S.abilities")))
     pg.locator("#chars .char", has_text="New character").click(); pg.click("#btnCharDel"); pg.wait_for_timeout(100); pg.locator("#chars .char", has_text=me).first.click()
     pg.evaluate(f"S.abilities = {json.dumps(ab)}; changed()")
-    # hats are put away for now (n64/profiles/sm64_hats.js isn't loaded): the Hat tab stays hidden. The hat code is
-    # still checked in the running game below (built from the hats file directly).
-    check("the Hat tab is hidden (hats are put away)", pg.locator("#tabHat").is_hidden())
+    # hat: a ready-made hat in place of the cap, in the preview, the character and the build
+    pg.click("button[data-tab=hat]")
+    top = lambda: pg.evaluate("(() => { setMode(S.mode); renderMario(); return Math.max(...S.model.verts.map(v => v.p[1])); })()")
+    t0, n0 = top(), pg.evaluate("S.model.tris.length")
+    names = pg.locator("#hatRows button").all_text_contents()
+    check("the Hat tab lists his own cap and the ready-made hats", names[0] == "His own cap" and len(names) == 1 + pg.evaluate("S.P.hats.length") >= 2, names)
+    pg.get_by_role("button", name="Top hat").click()
+    check("a top hat in the preview (taller, more triangles)", pg.evaluate("S.hat") == "tophat" and top() > t0 + 20 and pg.evaluate("S.model.tris.length") > n0 + 100, (t0, top()))
+    pg.click("#btnUndo"); check("Undo takes the hat off", pg.evaluate("S.hat") == ""); pg.click("#btnRedo")
+    t1 = top(); size = lambda v: pg.locator("input[aria-label='Hat size']").evaluate(f"(e) => {{ e.value = {v}; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }}")
+    size(0.8); t_small = top(); size(1.3)
+    check("the Size slider shrinks and grows the hat in the preview", t_small < t1 - 15 and top() > t1 + 15 and pg.evaluate("S.hatSize") == 1.3, (t_small, t1, top()))
+    pg.click("#btnUndo"); check("Undo takes the size back one step", pg.evaluate("S.hatSize") == 0.8); pg.click("#btnRedo")
+    pg.click("#btnCharCopy"); check("the hat and its size are saved in the character", pg.evaluate("[charStore().list.find(c => c.id === S.charId).hat, charStore().list.find(c => c.id === S.charId).hatSize]") == ["tophat", 1.3])
+    pg.click("#btnCharDel"); pg.wait_for_timeout(100); pg.locator("#chars .char", has_text=me).first.click()
+    pg.click("button[data-tab=hat]"); pg.get_by_role("button", name="Top hat").click(); size(1.2)
+    fits = pg.evaluate("S.P.hats.flatMap(h => [0.8, 1, 1.3].map(k => { try { return N64Rom.applyHat(S.P, S.segs.mario.slice(), h.id, k).length === S.segs.mario.length; } catch (e) { return e.message; } }))")
+    check("every hat fits in the spare room (Mario's data keeps its size)", all(f is True for f in fits), fits)
     pg.click("button[data-tab=colours]")
     z, x, cfg, js, rb, r = download(pg, "edit")
+    seg = js[0x800000:0x800000 + 0x35378]
+    check("the hat (size 1.2) in the built ROM: same-size segment, cap lists call the hat, emblem moved onto it, wings moved, Ruby == page",
+          js == rb and js[0x2ABCA8:0x2ABCAC] == (0x800000 + 0x35378).to_bytes(4, "big") and seg[0x116F8] == 0x06 and seg[0x18370] == 0x06
+          and seg[0x112B0] == 0x03 and seg[0x18270] == 0x03 and seg[0x10410:0x10480] != bytes(pg.evaluate("Array.from(S.segs.mario.subarray(0x10410, 0x10480))")) and js[0x127D58:0x127D5E] != z64[0x127D58:0x127D5E])
     check("bosses' health in the built ROM: 1 (Eyerok's and Wiggler's hitboxes 2)", [js[a] for a in (0x21A03F, 0x21C9C3, 0x622DB, 0x7F99B, 0x81E33, 0xEB5F6, 0xEDCAA, 0xED926)] == [1, 1, 1, 1, 1, 1, 2, 2]
           and [z64[a] for a in (0x21A03F, 0x21C9C3, 0x622DB, 0x7F99B, 0x81E33, 0xEB5F6, 0xEDCAA, 0xED926)] == [3, 3, 3, 3, 3, 3, 4, 4])
     check("abilities in the built ROM (Ruby == page)", js == rb and js[0xD736:0xD738] != z64[0xD736:0xD738] and js[0x1001A:0x1001C] == bytes([0, 5]) and js[0x14CA6:0x14CA8] == bytes([0, 0]), (js == rb, js[0xD736:0xD738].hex(), js[0x1001A:0x1001C].hex(), js[0x14CA6:0x14CA8].hex()))

@@ -88,7 +88,6 @@ window.N64_PROFILES.push({
       ints: [{ at: 0x21A03C, on: 1, off: 3 }, { at: 0x21C9C0, on: 1, off: 3 }, { at: 0x622D8, on: 1, off: 3 }, { at: 0x7F998, on: 1, off: 3 }, { at: 0x81E30, on: 1, off: 3 }],
       bytes: [{ at: 0xEB5F6, on: 1, off: 3 }, { at: 0xEDCAA, on: 2, off: 4 }, { at: 0xED926, on: 2, off: 4 }] },
   ],
-  // Hats are put away for now (index.html doesn't load sm64_hats.js, so the Hat tab is hidden); see HANDOFF.md.
   // ready-made hats (the shapes are in sm64_hats.js, made by dev/gen_hats.rb): each goes on in place of the cap on
   // his head, close up and far away (metal Mario draws the same lists). The cap's brim folds back (head-space y past
   // 88, the forehead) and the rest stays under the hat in hair colours. The hat goes in spare room, so the segment keeps
