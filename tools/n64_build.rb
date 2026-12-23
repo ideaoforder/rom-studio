@@ -242,17 +242,88 @@ module N64Studio
     end
     copies = h["caps"].map { |a| add.(list_bytes.(a)) }
     list = +"".b
+    tris = []
     style["batches"].each do |b|
-      v = add.(sized_verts(h["frame"], [b["v"]].pack("H*"), k))
+      vb = sized_verts(h["frame"], [b["v"]].pack("H*"), k)
+      v = add.(vb)
       n = b["v"].size / 32
+      pt = ->(i) { vb[16 * i, 6].unpack("s>3") }
+      b["t"].each_slice(3) { |x, y, z| tris << [pt.(x), pt.(y), pt.(z)] }
       list << w.(0x04000000 | ((n - 1) << 20) | (n * 16), v)
       b["t"].each_slice(3) { |x, y, z| list << w.(0xBF000000, (x * 10 << 16) | (y * 10 << 8) | z * 10) }
     end
     hat_list = add.(list + fin)
     runs = copies.map { |c| add.(light.(h["lights"]["under"]) + call.(c) + light.(h["lights"]["hat"]) + call.(hat_list) + fin) }
     h["caps"].each_with_index { |a, i| out[a & 0xFFFFFF, 16] = call.(runs[i]) + fin }
-    (h["drop"] || []).each { |a| out[a & 0xFFFFFF, 8] = fin }
+    if style["emblem"]
+      spot = k == 1 ? style["emblem"] : hat_sized(h["frame"], style["emblem"], nil, k)
+      move_emblems(p, out, seg_no, on_surface(h, tris, spot))
+    else
+      (h["emblems"] || []).each { |a| out[a & 0xFFFFFF, 8] = fin }
+    end
     out
+  end
+
+  def vsub(a, b) = [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+  def vdot(a, b) = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+  def vcross(a, b) = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+  def on_surface(h, tris, spot)
+    n = [h["frame"]["fwd"][0], h["frame"]["fwd"][1], 0]
+    o = [spot[0] - n[0] * 300, spot[1] - n[1] * 300, spot[2]]
+    best = -1
+    tris.each do |a, b, c|
+      e1 = vsub(b, a)
+      e2 = vsub(c, a)
+      pv = vcross(n, e2)
+      det = vdot(e1, pv)
+      next if det.abs < 1e-9
+
+      tv = vsub(o, a)
+      u = vdot(tv, pv) / det
+      next if u.negative? || u > 1
+
+      q = vcross(tv, e1)
+      v = vdot(n, q) / det
+      next if v.negative? || u + v > 1
+
+      t = vdot(e2, q) / det
+      best = t if t > best
+    end
+    best.negative? ? spot : [o[0] + n[0] * best, o[1] + n[1] * best, o[2]]
+  end
+
+  def move_emblems(p, d, seg_no, spot)
+    h = p["hat"]
+    n = [h["frame"]["fwd"][0], h["frame"]["fwd"][1], 0]
+    (h["emblems"] || []).each do |list|
+      offs = part_vertex_offsets(d, seg_no, [list])
+      next if offs.empty?
+
+      ps = offs.map { |o| d[o, 6].unpack("s>3") }
+      ns = offs.map { |o| d[o + 12, 3].unpack("c3") }
+      c = (0..2).map { |i| ps.reduce(0) { |t, pt| t + pt[i] } / ps.size.to_f }
+      n0 = (0..2).map { |i| ns.reduce(0) { |t, nn| t + nn[i] } }
+      l0 = Math.sqrt(vdot(n0, n0))
+      n0 = n0.map { |x| x / l0 }
+      ax = vcross(n0, n)
+      sn = Math.sqrt(vdot(ax, ax))
+      cs = vdot(n0, n)
+      kk = sn.positive? ? ax.map { |x| x / sn } : [0, 0, 0]
+      turn = lambda do |v|
+        kv = vdot(kk, v)
+        x = vcross(kk, v)
+        (0..2).map { |i| v[i] * cs + x[i] * sn + kk[i] * kv * (1 - cs) }
+      end
+      base = (0..2).map { |i| spot[i] + n[i] * h["emblemLift"] }
+      offs.each_with_index do |o, j|
+        t = turn.(vsub(ps[j], c))
+        hh = vdot(t, n)
+        q = (0..2).map { |i| t[i] - n[i] * hh }
+        d[o, 6] = (0..2).map { |i| rnd(base[i] + q[i]) }.pack("s>3")
+        d[o + 12, 3] = n.map { |x| (x * 127 + 0.5).floor.clamp(-127, 127) }.pack("c3")
+      end
+    end
   end
 
   def hat_points(p, rom, out, id, size)

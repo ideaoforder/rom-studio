@@ -86,7 +86,7 @@ window.N64_PROFILES.push({
   // 88, the forehead) and the rest stays under the hat in hair colours. The hat goes in spare room, so the segment keeps
   // its size: making Mario's data bigger runs the game out of memory (it hangs loading the castle grounds). The wing cap's wings (16 geo nodes) move to
   // the hat's sides. Not changed: the cap in his hand and the cap that flies off (other models).
-  hat: { seg: "mario", caps: [0x040116F8, 0x04018370], drop: [0x040112B0, 0x04018270], fold: { axis: 1, max: 88 },
+  hat: { seg: "mario", caps: [0x040116F8, 0x04018370], emblems: [0x040112B0, 0x04018270], emblemLift: 5, fold: { axis: 1, max: 88 },
          lights: { under: 0x78, hat: 0x18 },
          spare: [[0x4890, 0x7890]],
          // the hat frame (dev/gen_hats.rb): Size scales what sticks out of his head, above keep.u and past keep.r

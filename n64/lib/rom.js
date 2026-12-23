@@ -119,7 +119,7 @@
   // lit with the hair's colours, so nothing shows through. The hat's own list is lit with the cap's colours.
   // Everything new goes in the segment's spare room (hat.spare: data the game never draws), so the segment keeps
   // its size (a bigger Mario runs the game out of memory): copies of the cap lists, the hat's vertices and list, and
-  // one short list per cap that runs both; each cap list becomes a call to that. The emblem patches are emptied.
+  // one short list per cap that runs both; each cap list becomes a call to that. The emblem patches move to the hat.
   // Size: in the hat frame (u up, f forward, s sideways), u above keep.u and the radius past keep.r scale by k, so
   // the hat still fits his head. Normals: the scaled directions' components divide by k, then renormalize.
   // Same operations in the same order as tools/n64_build.rb, so the bytes match.
@@ -168,17 +168,59 @@
     };
     const listBytes = a => { let e = at(a); while (d[e] !== 0xB8) e += 8; return d.slice(at(a), e + 8); };
     const copies = H.caps.map(a => add(listBytes(a)));
-    const list = [];
+    const list = [], tris = [];
     for (const b of style.batches) {
-      const v = add(sizedVerts(H.frame, Uint8Array.from(b.v.match(/../g).map(x => parseInt(x, 16))), k)), n = b.v.length / 32;
+      const vb = sizedVerts(H.frame, Uint8Array.from(b.v.match(/../g).map(x => parseInt(x, 16))), k), v = add(vb), n = b.v.length / 32;
+      const pt = i => [s16at(vb, 16 * i), s16at(vb, 16 * i + 2), s16at(vb, 16 * i + 4)];
+      for (let i = 0; i < b.t.length; i += 3) tris.push([pt(b.t[i]), pt(b.t[i + 1]), pt(b.t[i + 2])]);
       list.push(...w(0x04000000 | ((n - 1) << 20) | (n * 16), v));
       for (let i = 0; i < b.t.length; i += 3) list.push(...w(0xBF000000, (b.t[i] * 10 << 16) | (b.t[i + 1] * 10 << 8) | b.t[i + 2] * 10));
     }
     const hatList = add([...list, ...END]);
     const runs = copies.map(c => add([...light(H.lights.under), ...call(c), ...light(H.lights.hat), ...call(hatList), ...END]));
     H.caps.forEach((a, i) => out.set([...call(runs[i]), ...END], at(a)));
-    for (const a of H.drop || []) out.set(END, at(a));
+    if (style.emblem) moveEmblems(P, out, segNo, onSurface(H, tris, k === 1 ? style.emblem : hatSized(H.frame, style.emblem, null, k)));
+    else for (const a of H.emblems || []) out.set(END, at(a));
     return out;
+  }
+  // The emblem patch moves onto the hat's front as a flat decal: its centroid and average normal are found, each vertex
+  // is turned (Rodrigues) so that normal faces the frame's forward, flattened onto the plane through the hat's emblem
+  // spot lifted hat.emblemLift forward, and given the forward normal. Same operations in tools/n64_build.rb.
+  // The outermost point of the hat on the forward line through a spot (Moller-Trumbore against every triangle).
+  function onSurface(H, tris, spot) {
+    const N = [H.frame.fwd[0], H.frame.fwd[1], 0], o = [spot[0] - N[0] * 300, spot[1] - N[1] * 300, spot[2]];
+    const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let best = -1;
+    for (const [a, b, c] of tris) {
+      const e1 = sub(b, a), e2 = sub(c, a), p = cross(N, e2), det = dot(e1, p); if (Math.abs(det) < 1e-9) continue;
+      const tv = sub(o, a), u = dot(tv, p) / det; if (u < 0 || u > 1) continue;
+      const q = cross(tv, e1), v = dot(N, q) / det; if (v < 0 || u + v > 1) continue;
+      const t = dot(e2, q) / det; if (t > best) best = t;
+    }
+    return best < 0 ? spot : [o[0] + N[0] * best, o[1] + N[1] * best, o[2]];
+  }
+  function moveEmblems(P, d, segNo, spot) {
+    const H = P.hat, N = [H.frame.fwd[0], H.frame.fwd[1], 0];
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    for (const list of H.emblems || []) {
+      const offs = partVertexOffsets(d, segNo, [list]); if (!offs.length) continue;
+      const ps = offs.map(o => [s16at(d, o), s16at(d, o + 2), s16at(d, o + 4)]), ns = offs.map(o => [s8(d[o + 12]), s8(d[o + 13]), s8(d[o + 14])]);
+      const c = [0, 1, 2].map(i => ps.reduce((t, p) => t + p[i], 0) / ps.length);
+      let n0 = [0, 1, 2].map(i => ns.reduce((t, n) => t + n[i], 0));
+      const l0 = Math.sqrt(dot(n0, n0)); n0 = n0.map(x => x / l0);
+      const ax = [n0[1] * N[2] - n0[2] * N[1], n0[2] * N[0] - n0[0] * N[2], n0[0] * N[1] - n0[1] * N[0]];
+      const sn = Math.sqrt(dot(ax, ax)), cs = dot(n0, N), kk = sn > 0 ? ax.map(x => x / sn) : [0, 0, 0];
+      const turn = v => { const kv = dot(kk, v), x = [kk[1] * v[2] - kk[2] * v[1], kk[2] * v[0] - kk[0] * v[2], kk[0] * v[1] - kk[1] * v[0]];
+        return [0, 1, 2].map(i => v[i] * cs + x[i] * sn + kk[i] * kv * (1 - cs)); };
+      const base = [0, 1, 2].map(i => spot[i] + N[i] * H.emblemLift);
+      offs.forEach((o, j) => {
+        const t = turn([ps[j][0] - c[0], ps[j][1] - c[1], ps[j][2] - c[2]]), h = dot(t, N), m = N.map(x => x * 127);
+        const q = [0, 1, 2].map(i => t[i] - N[i] * h); // flat, facing forward
+        q.forEach((v, i) => { const w = rnd(base[i] + v); d[o + 2 * i] = (w >> 8) & 255; d[o + 2 * i + 1] = w & 255; });
+        m.forEach((v, i) => { d[o + 12 + i] = Math.max(-127, Math.min(127, Math.floor(v + 0.5))) & 255; });
+      });
+    }
   }
   function hatPoints(P, rom, out, id, size) { // the ROM's own data that sits on the hat (the wing cap's wings): [x, y, ±z]
     const H = P.hat, style = hatStyle(P, id); if (!H || !style) return;

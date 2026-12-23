@@ -161,16 +161,16 @@ module Hats
       lathe([[10, 200], [10, 280]], :out, n: 6), ball(24, 300)]
   end
 
-  # side wing anchor: [u, f, |s|] in the hat frame
+  # side wing anchor: [u, f, |s|] and the emblem's spot on the front [u, f] in the hat frame
   ALL = [
-    ["tophat", "Top hat", :top_hat, [150, -10, 166]],
-    ["wizard", "Wizard hat", :wizard, [70, -20, 160]],
-    ["beanie", "Beanie", :beanie, [90, -20, 160]],
-    ["crown", "Crown", :crown, [30, -20, 164]],
-    ["cowboy", "Cowboy hat", :cowboy, [90, -20, 160]],
-    ["chef", "Chef's hat", :chef, [150, -20, 208]],
-    ["elf", "Elf's hat", :elf, [90, -20, 166]],
-    ["robot", "Robot helmet", :robot, [100, 0, 162]],
+    ["tophat", "Top hat", :top_hat, [150, -10, 166], [95, 162]],
+    ["wizard", "Wizard hat", :wizard, [70, -20, 160], [75, 154]],
+    ["beanie", "Beanie", :beanie, [90, -20, 160], [22, 168]],
+    ["crown", "Crown", :crown, [30, -20, 164], [28, 158]],
+    ["cowboy", "Cowboy hat", :cowboy, [90, -20, 160], [100, 155]],
+    ["chef", "Chef's hat", :chef, [150, -20, 208], [28, 156]],
+    ["elf", "Elf's hat", :elf, [90, -20, 166], [22, 168]],
+    ["robot", "Robot helmet", :robot, [100, 0, 162], [90, 157]],
   ].freeze
 
   def self.batches(surfaces)
@@ -200,8 +200,8 @@ module Hats
   end
 
   def self.all
-    ALL.map do |id, label, maker, (wu, wf, ws)|
-      { "id" => id, "label" => label, "wings" => to_head(*sized(wu, wf, ws)).map(&:round), "batches" => batches(send(maker)) }
+    ALL.map do |id, label, maker, (wu, wf, ws), (eu, ef)|
+      { "id" => id, "label" => label, "wings" => to_head(*sized(wu, wf, ws)).map(&:round), "emblem" => to_head(*sized(eu, ef, 0)).map(&:round), "batches" => batches(send(maker)) }
     end
   end
 end
