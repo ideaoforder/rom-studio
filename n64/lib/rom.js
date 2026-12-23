@@ -120,33 +120,32 @@
   // Everything new goes in the segment's spare room (hat.spare: data the game never draws), so the segment keeps
   // its size (a bigger Mario runs the game out of memory): copies of the cap lists, the hat's vertices and list, and
   // one short list per cap that runs both; each cap list becomes a call to that. The emblem patches move to the hat.
-  // Size: in the hat frame (u up, f forward, s sideways), u above keep.u and the radius past keep.r scale by k, so
-  // the hat still fits his head. Normals: the scaled directions' components divide by k, then renormalize.
-  // Same operations in the same order as tools/n64_build.rb, so the bytes match.
-  function hatSized(F, p, n, k) {
+  // What's left of the cap under the hat (hat.tuck): in the hat frame (u up, f forward, s sideways), above u = from
+  // it is squashed down by tuck.u and pulled in toward the middle by up to tuck.r (eased in over tuck.ramp), so a
+  // snug hat covers it. Same operations in the same order as tools/n64_build.rb, so the bytes match.
+  function tucked(F, T, p) {
     const [cx, cy] = F.center, [ux, uy] = F.up, [fx, fy] = F.fwd;
     const dx = p[0] - cx, dy = p[1] - cy;
-    let u = dx * ux + dy * uy, f = dx * fx + dy * fy, s = p[2], ku = 1, kr = 1;
-    if (u > F.keep.u) { u = F.keep.u + (u - F.keep.u) * k; ku = k; }
-    const r = Math.sqrt(f * f + s * s);
-    let rf = 0, rs = 0;
-    if (r > F.keep.r) { const g = (F.keep.r + (r - F.keep.r) * k) / r; rf = f / r; rs = s / r; f = f * g; s = s * g; kr = k; }
-    const q = [cx + ux * u + fx * f, cy + uy * u + fy * f, s];
-    if (!n) return q;
-    let nu = n[0] * ux + n[1] * uy, nf = n[0] * fx + n[1] * fy, ns = n[2];
-    nu = nu / ku;
-    const nr = nf * rf + ns * rs, dr = nr / kr - nr; nf = nf + dr * rf; ns = ns + dr * rs;
-    const m = [ux * nu + fx * nf, uy * nu + fy * nf, ns], len = Math.sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
-    return [q, len > 0 ? m.map(x => x / len) : [0, 0, 0]];
+    let u = dx * ux + dy * uy, f = dx * fx + dy * fy, s = p[2];
+    if (u > T.from) {
+      const t = Math.min(1, (u - T.from) / T.ramp), g = 1 - (1 - T.r) * t;
+      u = T.from + (u - T.from) * T.u; f = f * g; s = s * g;
+    }
+    return [cx + ux * u + fx * f, cy + uy * u + fy * f, s];
+  }
+  // Size: the whole hat scales by k about the middle of the cap opening (normals don't change).
+  function hatSized(F, p, n, k) {
+    const [cx, cy] = F.center;
+    const q = [cx + (p[0] - cx) * k, cy + (p[1] - cy) * k, p[2] * k];
+    return n ? [q, n] : q;
   }
   const rnd = v => Math.max(-32768, Math.min(32767, Math.floor(v + 0.5)));
   function sizedVerts(F, bytes, k) {
     if (k === 1) return bytes;
     const out = bytes.slice();
     for (let o = 0; o + 16 <= out.length; o += 16) {
-      const [q, n] = hatSized(F, [s16at(out, o), s16at(out, o + 2), s16at(out, o + 4)], [s8(out[o + 12]), s8(out[o + 13]), s8(out[o + 14])], k);
+      const q = hatSized(F, [s16at(out, o), s16at(out, o + 2), s16at(out, o + 4)], null, k);
       q.forEach((v, i) => { const w = rnd(v); out[o + 2 * i] = (w >> 8) & 255; out[o + 2 * i + 1] = w & 255; });
-      n.forEach((v, i) => { out[o + 12 + i] = Math.max(-127, Math.min(127, Math.floor(v * 127 + 0.5))) & 255; });
     }
     return out;
   }
@@ -158,6 +157,10 @@
     const k = cleanSize(P, size), segNo = P.segments.find(s => s.id === H.seg).seg, base = segNo * 0x1000000, at = a => a & 0xFFFFFF;
     const { axis, max } = H.fold;
     for (const o of partVertexOffsets(d, segNo, H.caps)) if (s16at(d, o + 2 * axis) > max) d.set([(max >> 8) & 255, max & 255], o + 2 * axis);
+    if (H.tuck) for (const o of partVertexOffsets(d, segNo, H.caps)) { // flatten what's left of the cap into a low dome of hair
+      const q = tucked(H.frame, H.tuck, [s16at(d, o), s16at(d, o + 2), s16at(d, o + 4)]);
+      q.forEach((v, i) => { const w = rnd(v); d[o + 2 * i] = (w >> 8) & 255; d[o + 2 * i + 1] = w & 255; });
+    }
     const w = (a, b) => [a >>> 24, (a >>> 16) & 255, (a >>> 8) & 255, a & 255, b >>> 24, (b >>> 16) & 255, (b >>> 8) & 255, b & 255];
     const END = w(0xB8000000, 0), call = a => w(0x06000000, a);
     const light = slot => [...w(0x03860010, base + slot + 8), ...w(0x03880010, base + slot)];

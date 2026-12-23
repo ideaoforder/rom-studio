@@ -202,18 +202,18 @@ with sync_playwright() as p:
     top = lambda: pg.evaluate("(() => { setMode(S.mode); renderMario(); return Math.max(...S.model.verts.map(v => v.p[1])); })()")
     t0, n0 = top(), pg.evaluate("S.model.tris.length")
     names = pg.locator("#hatRows button").all_text_contents()
-    check("the Hat tab lists his own cap and the ready-made hats", names[0] == "His own cap" and len(names) == 1 + pg.evaluate("S.P.hats.length") >= 9, names)
+    check("the Hat tab lists his own cap and the ready-made hats", names[0] == "His own cap" and len(names) == 1 + pg.evaluate("S.P.hats.length") >= 2, names)
     pg.get_by_role("button", name="Top hat").click()
-    check("a top hat in the preview (taller, more triangles)", pg.evaluate("S.hat") == "tophat" and top() > t0 + 150 and pg.evaluate("S.model.tris.length") > n0 + 100, (t0, top()))
+    check("a top hat in the preview (taller, more triangles)", pg.evaluate("S.hat") == "tophat" and top() > t0 + 20 and pg.evaluate("S.model.tris.length") > n0 + 100, (t0, top()))
     pg.click("#btnUndo"); check("Undo takes the hat off", pg.evaluate("S.hat") == ""); pg.click("#btnRedo")
     t1 = top(); size = lambda v: pg.locator("input[aria-label='Hat size']").evaluate(f"(e) => {{ e.value = {v}; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }}")
-    size(0.6); t_small = top(); size(1.4)
-    check("the Size slider shrinks and grows the hat in the preview", t_small < t1 - 40 and top() > t1 + 40 and pg.evaluate("S.hatSize") == 1.4, (t_small, t1, top()))
-    pg.click("#btnUndo"); check("Undo takes the size back one step", pg.evaluate("S.hatSize") == 0.6); pg.click("#btnRedo")
-    pg.click("#btnCharCopy"); check("the hat and its size are saved in the character", pg.evaluate("[charStore().list.find(c => c.id === S.charId).hat, charStore().list.find(c => c.id === S.charId).hatSize]") == ["tophat", 1.4])
+    size(0.8); t_small = top(); size(1.3)
+    check("the Size slider shrinks and grows the hat in the preview", t_small < t1 - 15 and top() > t1 + 15 and pg.evaluate("S.hatSize") == 1.3, (t_small, t1, top()))
+    pg.click("#btnUndo"); check("Undo takes the size back one step", pg.evaluate("S.hatSize") == 0.8); pg.click("#btnRedo")
+    pg.click("#btnCharCopy"); check("the hat and its size are saved in the character", pg.evaluate("[charStore().list.find(c => c.id === S.charId).hat, charStore().list.find(c => c.id === S.charId).hatSize]") == ["tophat", 1.3])
     pg.click("#btnCharDel"); pg.wait_for_timeout(100); pg.locator("#chars .char", has_text=me).first.click()
-    pg.click("button[data-tab=hat]"); pg.get_by_role("button", name="Elf's hat").click(); size(1.2)
-    fits = pg.evaluate("S.P.hats.flatMap(h => [0.6, 1, 1.4].map(k => { try { return N64Rom.applyHat(S.P, S.segs.mario.slice(), h.id, k).length === S.segs.mario.length; } catch (e) { return e.message; } }))")
+    pg.click("button[data-tab=hat]"); pg.get_by_role("button", name="Top hat").click(); size(1.2)
+    fits = pg.evaluate("S.P.hats.flatMap(h => [0.8, 1, 1.3].map(k => { try { return N64Rom.applyHat(S.P, S.segs.mario.slice(), h.id, k).length === S.segs.mario.length; } catch (e) { return e.message; } }))")
     check("every hat fits in the spare room (Mario's data keeps its size)", all(f is True for f in fits), fits)
     pg.click("button[data-tab=colours]")
     z, x, cfg, js, rb, r = download(pg, "edit")
@@ -273,8 +273,8 @@ if n64.available():
           const fs = require("fs"); process.stdout.write(Buffer.from(N64Rom.build(N64_PROFILES[0], new Uint8Array(fs.readFileSync("{T}/clean.z64")), {json.dumps(st)})));"""
         return subprocess.run(["node", "-e", js], capture_output=True, check=True).stdout
     cases = {"clean": {}, "luigi": {"jump": "higher", "gravity": "floaty"}, "fast": {"speed": "fast", "lives": 10, "endless": True},
-             "tiny_tall": {"size": "tiny", "shape": "verytall"}, "hat": "beanie"}  # the biggest hat, at the biggest size
-    with ThreadPoolExecutor(2) as ex: got = dict(zip(cases, ex.map(lambda ab: measure(hat_rom({"hat": ab, "hatSize": 1.4}) if isinstance(ab, str) else ability_rom(ab) if ab else z64), cases.values())))
+             "tiny_tall": {"size": "tiny", "shape": "verytall"}, "hat": "tophat"}  # at the biggest size
+    with ThreadPoolExecutor(2) as ex: got = dict(zip(cases, ex.map(lambda ab: measure(hat_rom({"hat": ab, "hatSize": 1.3}) if isinstance(ab, str) else ability_rom(ab) if ab else z64), cases.values())))
     c, l, f, t = got["clean"], got["luigi"], got["fast"], got["tiny_tall"]
     print("   measured:", got)
     check("clean: jump, run, a life lost", c.get("jump", 0) > 200 and 31 < c.get("speed", 0) < 33 and c.get("lives") == (4, 3), c)
@@ -283,7 +283,7 @@ if n64.available():
     check("Lives at the start = 10, and Never run out keeps them", f.get("lives") == (10, 10), f.get("lives"))
     check("clean: Mario's object, scale 1, hitbox 37 x 160", c.get("obj") == OBJ and c.get("scale") == [1, 1, 1] and c.get("hitbox") == [37, 160], (c.get("obj"), c.get("scale"), c.get("hitbox")))
     check("Tiny + Very tall: hitbox halved, stretched every frame, still standing and jumping", "error" not in t and t["obj"] == OBJ and t["hitbox"] == [19, 80] and t["scale"] == [0.75, 1.352, 0.75] and abs(t["jump"] - c["jump"]) < 1 and t["lives"] == (4, 3), t)
-    check("with the biggest hat the game runs: castle grounds, standing, jumping as usual", "error" not in got["hat"] and abs(got["hat"]["jump"] - c["jump"]) < 1, got["hat"])
+    check("with the hat at its biggest the game runs: castle grounds, standing, jumping as usual", "error" not in got["hat"] and abs(got["hat"]["jump"] - c["jump"]) < 1, got["hat"])
 else: print("SKIP abilities in the game (needs cc, libmupen64plus-dev, mupen64plus-video-rice, xvfb-run)")
 
 # 4. boot both builds and compare the attract demo

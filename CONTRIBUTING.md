@@ -95,7 +95,8 @@ window.N64_PROFILES.push({
          fold: { axis: 1, max: 88 },                                // cap vertices past this fold back (the cap stays under)
          lights: { under: 0x78, hat: 0x18 },                        // Lights1 offsets: the leftover cap, the hat
          spare: [[0x4890, 0x7890]],                                 // room in the segment the game never uses
-         frame: { center: [117, -2], up: [..], fwd: [..], keep: { u: 140, r: 156 } }, size: { min: 0.6, max: 1.4 },  // Size slider
+         frame: { center: [117, -2], up: [..], fwd: [..] }, tuck: { from: 10, ramp: 40, u: 0.45, r: 0.72 },  // the hat frame; squash the leftover cap
+         size: { min: 0.8, max: 1.3 },                              // Size slider: scales the whole hat
          wings: [0x127D58] },                                       // ROM offsets of s16 x,y,z that move to the hat's anchor
   // hats: [{ id, label, wings: [x, y, z], emblem: [x, y, z], batches: [{ v: "<Vtx hex, up to 16>", t: [a, b, c, ...] }] }], generated (dev/gen_hats.rb)
   preview: { segments: { "04": "mario", "17": 0x1279B0 },         // segment number -> a profile segment id, or a raw ROM offset

@@ -145,48 +145,31 @@ module N64Studio
     seen.keys.sort
   end
 
-  # Size (see n64/lib/rom.js hatSized: same operations, same order)
+  # Size and tuck (see n64/lib/rom.js hatSized, tucked: same operations, same order)
   def rnd(v) = (v + 0.5).floor.clamp(-32768, 32767)
 
-  def hat_sized(fr, pt, n, k)
+  def hat_sized(fr, pt, _n, k)
+    cx, cy = fr["center"]
+    [cx + (pt[0] - cx) * k, cy + (pt[1] - cy) * k, pt[2] * k]
+  end
+
+  def tucked(fr, t, pt)
     cx, cy = fr["center"]
     ux, uy = fr["up"]
     fx, fy = fr["fwd"]
-    ku_lim, kr_lim = fr["keep"]["u"], fr["keep"]["r"]
     dx = pt[0] - cx
     dy = pt[1] - cy
     u = dx * ux + dy * uy
     f = dx * fx + dy * fy
     s = pt[2]
-    ku = kr = 1
-    if u > ku_lim
-      u = ku_lim + (u - ku_lim) * k
-      ku = k
-    end
-    r = Math.sqrt(f * f + s * s)
-    rf = rs = 0
-    if r > kr_lim
-      g = (kr_lim + (r - kr_lim) * k) / r
-      rf = f / r
-      rs = s / r
+    if u > t["from"]
+      tt = [1, (u - t["from"]) / t["ramp"].to_f].min
+      g = 1 - (1 - t["r"]) * tt
+      u = t["from"] + (u - t["from"]) * t["u"]
       f *= g
       s *= g
-      kr = k
     end
-    q = [cx + ux * u + fx * f, cy + uy * u + fy * f, s]
-    return q unless n
-
-    nu = n[0] * ux + n[1] * uy
-    nf = n[0] * fx + n[1] * fy
-    ns = n[2]
-    nu /= ku
-    nr = nf * rf + ns * rs
-    dr = nr / kr - nr
-    nf += dr * rf
-    ns += dr * rs
-    m = [ux * nu + fx * nf, uy * nu + fy * nf, ns]
-    len = Math.sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2])
-    [q, len.positive? ? m.map { |x| x / len } : [0, 0, 0]]
+    [cx + ux * u + fx * f, cy + uy * u + fy * f, s]
   end
 
   def sized_verts(fr, bytes, k)
@@ -196,10 +179,7 @@ module N64Studio
     (0...out.bytesize / 16).each do |i|
       o = 16 * i
       x, y, z = out[o, 6].unpack("s>3")
-      n = out[o + 12, 3].unpack("c3")
-      q, nn = hat_sized(fr, [x, y, z], n, k)
-      out[o, 6] = q.map { |v| rnd(v) }.pack("s>3")
-      out[o + 12, 3] = nn.map { |v| (v * 127 + 0.5).floor.clamp(-127, 127) }.pack("c3")
+      out[o, 6] = hat_sized(fr, [x, y, z], nil, k).map { |v| rnd(v) }.pack("s>3")
     end
     out
   end
@@ -222,6 +202,9 @@ module N64Studio
     base = seg_no * 0x1000000
     axis, max = h["fold"]["axis"], h["fold"]["max"]
     part_vertex_offsets(d, seg_no, h["caps"]).each { |o| d[o + 2 * axis, 2] = [max].pack("s>") if s16(d, o + 2 * axis) > max }
+    if h["tuck"]
+      part_vertex_offsets(d, seg_no, h["caps"]).each { |o| d[o, 6] = tucked(h["frame"], h["tuck"], d[o, 6].unpack("s>3")).map { |v| rnd(v) }.pack("s>3") }
+    end
     w = ->(a, b) { [a, b].pack("N2") }
     fin = w.(0xB8000000, 0)
     call = ->(a) { w.(0x06000000, a) }
