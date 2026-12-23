@@ -113,7 +113,9 @@ module N64Studio
     when "number"
       n = value.to_f.round.clamp(a["min"], a["max"])
       (a["ints"] || []).map { |i| imm.(i["at"], n & 0xFFFF) }
-    when "toggle" then (a["ints"] || []).map { |i| imm.(i["at"], value ? i["on"] : i["off"]) }
+    when "toggle"
+      (a["ints"] || []).map { |i| imm.(i["at"], value ? i["on"] : i["off"]) } +
+        (a["bytes"] || []).map { |b| [b["at"], [value ? b["on"] : b["off"]].pack("C")] }
     else []
     end
   end

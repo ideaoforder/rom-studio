@@ -90,7 +90,8 @@ window.N64_PROFILES.push({
       options: [{ id: "higher", label: "Higher", scale: 1.1 }],
       floats: [{ at: 0xD734, base: 42 }] },                        // a lui loading a float: the top half of base × scale (÷ with divide: true)
     { id: "lives", kind: "number", default: 4, min: 1, max: 99, ints: [{ at: 0x10018 }] },        // an addiu/li immediate
-    { id: "endless", kind: "toggle", default: false, ints: [{ at: 0x14CA4, on: 0, off: 0xFFFF }] } ],
+    { id: "endless", kind: "toggle", default: false, ints: [{ at: 0x14CA4, on: 0, off: 0xFFFF }],   // ints: a halfword at at + 2
+      bytes: [{ at: 0xEB5F6, on: 1, off: 3 }], hint: "shown when on" } ],                         // bytes: one byte at at
   hat: { seg: "mario", caps: [0x040116F8], emblems: [0x040112B0], emblemLift: 5,  // the cap lists a hat replaces; emblem patches that move onto it
          fold: { axis: 1, max: 88 },                                // cap vertices past this fold back (the cap stays under)
          lights: { under: 0x78, hat: 0x18 },                        // Lights1 offsets: the leftover cap, the hat

@@ -75,12 +75,20 @@ window.N64_PROFILES.push({
       ints: [{ at: 0x10018 }] }, // init_mario_from_save_file: numLives = 4
     { id: "endless", label: "Never run out of lives", kind: "toggle", default: false,
       ints: [{ at: 0x14CA4, on: 0, off: 0xFFFF }, { at: 0x14D34, on: 0, off: 0xFFFF }, { at: 0x14DC0, on: 0, off: 0xFFFF }, { at: 0x14F78, on: 0, off: 0xFFFF }] }, // the four numLives-- (addiu -1 -> +0)
+    // update_mario_health (0x802540xx): the four ways health goes down become "- 0": poison gas (-4), deep or icy water
+    // (-1, -3) and getting hurt (-0x40 per hurtCounter tick: enemies, fire, lava, falls). He's still knocked back, and
+    // bottomless pits and quicksand still count.
+    { id: "invincible", label: "Invincible", kind: "toggle", default: false, hint: "never loses health (pits and quicksand still count)",
+      ints: [{ at: 0xF0EC, on: 0, off: 0xFFFC }, { at: 0xF1A4, on: 0, off: 3 }, { at: 0xF1A8, on: 0, off: 1 }, { at: 0xF204, on: 0, off: 0xFFC0 }] },
+    // Bosses' health, from 3 hits (Wiggler and Eyerok's hands: their own counting) down to 1: King Bob-omb and the
+    // Whomp King (SET_INT(oHealth, 3) in their behaviours, and o->oHealth = 3 where they reset), the Big Boos (oHealth = 3),
+    // Bowser's last fight (sBowserHealth { 1, 1, 3 }), Eyerok's and Wiggler's hitboxes (health 4 -> 2). Ordinary
+    // enemies already go down in one hit.
+    { id: "onehit", label: "Bosses go down in one hit", kind: "toggle", default: false,
+      ints: [{ at: 0x21A03C, on: 1, off: 3 }, { at: 0x21C9C0, on: 1, off: 3 }, { at: 0x622D8, on: 1, off: 3 }, { at: 0x7F998, on: 1, off: 3 }, { at: 0x81E30, on: 1, off: 3 }],
+      bytes: [{ at: 0xEB5F6, on: 1, off: 3 }, { at: 0xEDCAA, on: 2, off: 4 }, { at: 0xED926, on: 2, off: 4 }] },
   ],
-  // Parts to reshape (looks only). In Mario's head space x is up, y is forward, z is to the side. The hat: the cap and its
-  // emblem patch (mario_face_cap_dl, mario_m_logo_dl; metal Mario draws the same ones) and the far-away model's
-  // (mario_low_poly_face_cap_dl, mario_low_poly_mario_m_logo_dl). The brim is the part in front (y > 88), the crown the
-  // rest above x = 150. `points`: the wing cap's 16 wing nodes (GEO_TRANSLATE_ROTATE at 142, -51, +-126), so the wings
-  // stay on the hat. Not changed: the cap in his hand, and the cap that flies off (a separate model).
+  // Hats are put away for now (index.html doesn't load sm64_hats.js, so the Hat tab is hidden); see HANDOFF.md.
   // ready-made hats (the shapes are in sm64_hats.js, made by dev/gen_hats.rb): each goes on in place of the cap on
   // his head, close up and far away (metal Mario draws the same lists). The cap's brim folds back (head-space y past
   // 88, the forehead) and the rest stays under the hat in hair colours. The hat goes in spare room, so the segment keeps

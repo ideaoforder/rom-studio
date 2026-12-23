@@ -475,6 +475,7 @@ function renderAbilities() {
       const c = el("input", { type: "checkbox", "aria-label": a.label }); c.checked = !!v;
       c.addEventListener("change", e => setAbility(a, e.target.checked));
       control = el("label", { class: "own" }, c, v ? "On" : "Off");
+      hint = v ? a.hint || "" : "";
     }
     box.append(el("div", { class: "ability" + (edited ? " edited" : "") }, el("span", { class: "name" }, a.label), control, el("span", { class: "hint" }, hint)));
   }

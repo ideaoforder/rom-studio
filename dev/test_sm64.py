@@ -187,8 +187,9 @@ with sync_playwright() as p:
     before_ab = pg.evaluate("S.abilities")
     check("the Luigi preset brings Higher jumps, Floaty falling and Tall", before_ab == {"jump": "higher", "gravity": "floaty", "shape": "tall"}, before_ab)
     pg.click("button[data-tab=abilities]"); pg.get_by_role("button", name="Super high").click(); pg.get_by_role("button", name="Super fast").click()
-    pg.locator("[aria-label=more]").click(); pg.locator(".ability", has_text="Never run out").locator("input").check()
-    want = {**before_ab, "jump": "super", "speed": "super", "lives": 5, "endless": True}
+    pg.locator("[aria-label=more]").click(); pg.locator(".ability", has_text="Bosses go down").locator("input").check()
+    pg.locator(".ability", has_text="Never run out").locator("input").check()
+    want = {**before_ab, "jump": "super", "speed": "super", "lives": 5, "onehit": True, "endless": True}
     check("Abilities tab sets them (on top of the Luigi preset's)", pg.evaluate("S.abilities") == want, pg.evaluate("S.abilities"))
     pg.click("#btnUndo"); check("Undo takes one back", pg.evaluate("S.abilities") == {k: v for k, v in want.items() if k != "endless"}); pg.click("#btnRedo")
     ab = pg.evaluate("S.abilities"); me = pg.evaluate("S.name")
@@ -197,30 +198,13 @@ with sync_playwright() as p:
     check("abilities belong to the character", new_ab == {} and pg.evaluate("S.abilities") == ab, (new_ab, pg.evaluate("S.abilities")))
     pg.locator("#chars .char", has_text="New character").click(); pg.click("#btnCharDel"); pg.wait_for_timeout(100); pg.locator("#chars .char", has_text=me).first.click()
     pg.evaluate(f"S.abilities = {json.dumps(ab)}; changed()")
-    # hat: a ready-made hat in place of the cap, in the preview, the character and the build
-    pg.click("button[data-tab=hat]")
-    top = lambda: pg.evaluate("(() => { setMode(S.mode); renderMario(); return Math.max(...S.model.verts.map(v => v.p[1])); })()")
-    t0, n0 = top(), pg.evaluate("S.model.tris.length")
-    names = pg.locator("#hatRows button").all_text_contents()
-    check("the Hat tab lists his own cap and the ready-made hats", names[0] == "His own cap" and len(names) == 1 + pg.evaluate("S.P.hats.length") >= 2, names)
-    pg.get_by_role("button", name="Top hat").click()
-    check("a top hat in the preview (taller, more triangles)", pg.evaluate("S.hat") == "tophat" and top() > t0 + 20 and pg.evaluate("S.model.tris.length") > n0 + 100, (t0, top()))
-    pg.click("#btnUndo"); check("Undo takes the hat off", pg.evaluate("S.hat") == ""); pg.click("#btnRedo")
-    t1 = top(); size = lambda v: pg.locator("input[aria-label='Hat size']").evaluate(f"(e) => {{ e.value = {v}; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }}")
-    size(0.8); t_small = top(); size(1.3)
-    check("the Size slider shrinks and grows the hat in the preview", t_small < t1 - 15 and top() > t1 + 15 and pg.evaluate("S.hatSize") == 1.3, (t_small, t1, top()))
-    pg.click("#btnUndo"); check("Undo takes the size back one step", pg.evaluate("S.hatSize") == 0.8); pg.click("#btnRedo")
-    pg.click("#btnCharCopy"); check("the hat and its size are saved in the character", pg.evaluate("[charStore().list.find(c => c.id === S.charId).hat, charStore().list.find(c => c.id === S.charId).hatSize]") == ["tophat", 1.3])
-    pg.click("#btnCharDel"); pg.wait_for_timeout(100); pg.locator("#chars .char", has_text=me).first.click()
-    pg.click("button[data-tab=hat]"); pg.get_by_role("button", name="Top hat").click(); size(1.2)
-    fits = pg.evaluate("S.P.hats.flatMap(h => [0.8, 1, 1.3].map(k => { try { return N64Rom.applyHat(S.P, S.segs.mario.slice(), h.id, k).length === S.segs.mario.length; } catch (e) { return e.message; } }))")
-    check("every hat fits in the spare room (Mario's data keeps its size)", all(f is True for f in fits), fits)
+    # hats are put away for now (n64/profiles/sm64_hats.js isn't loaded): the Hat tab stays hidden. The hat code is
+    # still checked in the running game below (built from the hats file directly).
+    check("the Hat tab is hidden (hats are put away)", pg.locator("#tabHat").is_hidden())
     pg.click("button[data-tab=colours]")
     z, x, cfg, js, rb, r = download(pg, "edit")
-    seg = js[0x800000:0x800000 + 0x35378]
-    check("the hat (size 1.2) in the built ROM: same-size segment, cap lists call the hat, emblem moved onto it, wings moved, Ruby == page",
-          js == rb and js[0x2ABCA8:0x2ABCAC] == (0x800000 + 0x35378).to_bytes(4, "big") and seg[0x116F8] == 0x06 and seg[0x18370] == 0x06
-          and seg[0x112B0] == 0x03 and seg[0x18270] == 0x03 and seg[0x10410:0x10480] != bytes(pg.evaluate("Array.from(S.segs.mario.subarray(0x10410, 0x10480))")) and js[0x127D58:0x127D5E] != z64[0x127D58:0x127D5E])
+    check("bosses' health in the built ROM: 1 (Eyerok's and Wiggler's hitboxes 2)", [js[a] for a in (0x21A03F, 0x21C9C3, 0x622DB, 0x7F99B, 0x81E33, 0xEB5F6, 0xEDCAA, 0xED926)] == [1, 1, 1, 1, 1, 1, 2, 2]
+          and [z64[a] for a in (0x21A03F, 0x21C9C3, 0x622DB, 0x7F99B, 0x81E33, 0xEB5F6, 0xEDCAA, 0xED926)] == [3, 3, 3, 3, 3, 3, 4, 4])
     check("abilities in the built ROM (Ruby == page)", js == rb and js[0xD736:0xD738] != z64[0xD736:0xD738] and js[0x1001A:0x1001C] == bytes([0, 5]) and js[0x14CA6:0x14CA8] == bytes([0, 0]), (js == rb, js[0xD736:0xD738].hex(), js[0x1001A:0x1001C].hex(), js[0x14CA6:0x14CA8].hex()))
     check("power-up pictures in the built ROM", js[0x800000 + 0x90:0x800000 + 0x1090].hex().upper() == power["metal"] and js[0x800000 + 0x8090:0x800000 + 0x9090].hex().upper() == power["wing"])
     check("Ruby build == browser build", r.returncode == 0 and js == rb, r.stderr[-300:])
@@ -254,16 +238,17 @@ import run as n64
 if n64.available():
     from concurrent.futures import ThreadPoolExecutor
     NAV = ["100 103 10 0 0", "160 163 10 0 0", "220 223 10 0 0", "300 309 0 -80 0", "310 313 0 0 80", "330 332 80 0 0"] + [f"{f} {f+2} 80 0 0" for f in range(340, 1911, 30)]
-    ACT, Y, SPD, LIVES = "u32:0x8033B17C", "f32:0x8033B1B0", "f32:0x8033B1C4", "s8:0x8033B21D"
+    ACT, Y, SPD, LIVES, HP = "u32:0x8033B17C", "f32:0x8033B1B0", "f32:0x8033B1C4", "s8:0x8033B21D", "s16:0x8033B21E"
     OBJ = 0x8034B888  # Mario's object (MarioState.marioObj, checked below): scale at +0x2C, hitbox radius/height at +0x1F8
     BODY = ["u32:0x8033B1F8"] + [f"f32:{hex(OBJ + o)}" for o in (0x2C, 0x30, 0x34, 0x1F8, 0x1FC)]
     def measure(rom):
-        rows = {r[0]: r for r in n64.run(rom, NAV + ["2000 2040 80 0 0", "2100 2160 0 0 80", "poke 2200 u16 0x8033B21E 0x00FF"], 2600, [ACT, Y, SPD, LIVES] + BODY)}
+        rows = {r[0]: r for r in n64.run(rom, NAV + ["2000 2040 80 0 0", "2100 2160 0 0 80", "poke 2170 u16 0x8033B222 0x0800", "poke 2200 u16 0x8033B21E 0x00FF"], 2600, [ACT, Y, SPD, LIVES] + BODY + [HP])}
         if 1999 not in rows or int(rows[1999][1]) != 0x0C400201: return {"error": f"not standing still at 1999: {hex(int(rows[1999][1])) if 1999 in rows else 'no frames'}"}
         g = rows[1999][2]
         return {"jump": round(max(rows[f][2] for f in range(2000, 2090)) - g, 1), "air": sum(1 for f in range(2000, 2095) if rows[f][2] > g + .5),
                 "speed": round(max(rows[f][3] for f in range(2100, 2165)), 2), "lives": (int(rows[1999][4]), int(rows[2599][4])),
-                "obj": int(rows[1999][5]), "scale": [round(v, 3) for v in rows[1999][6:9]], "hitbox": rows[1999][9:11]}
+                "obj": int(rows[1999][5]), "scale": [round(v, 3) for v in rows[1999][6:9]], "hitbox": rows[1999][9:11],
+                "hurt": int(rows[2168][11]) - int(rows[2195][11])}  # health lost to 8 hurt ticks
     def ability_rom(ab):  # built by the page's own code, so the bytes are the ones a download gets
         js = f"""global.window = global; window.N64_PROFILES = []; for (const f of ["lib/rom.js", "profiles/sm64.js"]) require("{REPO}/n64/" + f);
           const fs = require("fs"); process.stdout.write(Buffer.from(N64Rom.build(N64_PROFILES[0], new Uint8Array(fs.readFileSync("{T}/clean.z64")), {{ abilities: {json.dumps(ab)} }})));"""
@@ -272,7 +257,7 @@ if n64.available():
         js = f"""global.window = global; window.N64_PROFILES = []; for (const f of ["lib/rom.js", "profiles/sm64.js", "profiles/sm64_hats.js"]) require("{REPO}/n64/" + f);
           const fs = require("fs"); process.stdout.write(Buffer.from(N64Rom.build(N64_PROFILES[0], new Uint8Array(fs.readFileSync("{T}/clean.z64")), {json.dumps(st)})));"""
         return subprocess.run(["node", "-e", js], capture_output=True, check=True).stdout
-    cases = {"clean": {}, "luigi": {"jump": "higher", "gravity": "floaty"}, "fast": {"speed": "fast", "lives": 10, "endless": True},
+    cases = {"clean": {}, "luigi": {"jump": "higher", "gravity": "floaty"}, "fast": {"speed": "fast", "lives": 10, "endless": True, "invincible": True},
              "tiny_tall": {"size": "tiny", "shape": "verytall"}, "hat": "tophat"}  # at the biggest size
     with ThreadPoolExecutor(2) as ex: got = dict(zip(cases, ex.map(lambda ab: measure(hat_rom({"hat": ab, "hatSize": 1.3}) if isinstance(ab, str) else ability_rom(ab) if ab else z64), cases.values())))
     c, l, f, t = got["clean"], got["luigi"], got["fast"], got["tiny_tall"]
@@ -280,6 +265,7 @@ if n64.available():
     check("clean: jump, run, a life lost", c.get("jump", 0) > 200 and 31 < c.get("speed", 0) < 33 and c.get("lives") == (4, 3), c)
     check("Higher + Floaty: higher and longer in the air", "error" not in l and l["jump"] > c["jump"] * 1.4 and l["air"] > c["air"] + 5, l)
     check("Fast: faster running", "error" not in f and f["speed"] > c["speed"] + 3, f)
+    check("getting hurt costs health; Invincible: none", c.get("hurt") == 0x200 and f.get("hurt") == 0, (c.get("hurt"), f.get("hurt")))
     check("Lives at the start = 10, and Never run out keeps them", f.get("lives") == (10, 10), f.get("lives"))
     check("clean: Mario's object, scale 1, hitbox 37 x 160", c.get("obj") == OBJ and c.get("scale") == [1, 1, 1] and c.get("hitbox") == [37, 160], (c.get("obj"), c.get("scale"), c.get("hitbox")))
     check("Tiny + Very tall: hitbox halved, stretched every frame, still standing and jumping", "error" not in t and t["obj"] == OBJ and t["hitbox"] == [19, 80] and t["scale"] == [0.75, 1.352, 0.75] and abs(t["jump"] - c["jump"]) < 1 and t["lives"] == (4, 3), t)

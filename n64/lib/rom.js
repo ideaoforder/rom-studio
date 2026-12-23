@@ -91,14 +91,9 @@
       ];
     }
     if (a.kind === "number") { const n = Math.max(a.min, Math.min(a.max, Math.round(+value))); return (a.ints || []).map(i => imm(i.at, n & 0xFFFF)); }
-    if (a.kind === "toggle") return (a.ints || []).map(i => imm(i.at, value ? i.on : i.off));
+    if (a.kind === "toggle") return [...(a.ints || []).map(i => imm(i.at, value ? i.on : i.off)), ...(a.bytes || []).map(b => [b.at, [value ? b.on : b.off]])];
     return [];
   }
-  // Parts: reshape a piece of a model (the hat). `lists`: display lists (segmented addresses) whose vertices are the piece;
-  // `points`: ROM offsets of s16 x, y, z positions that sit on it (the wings' geo nodes). Each control (a factor, 1 = as
-  // is) scales `axes` around `pivot`, for points whose ORIGINAL position passes every `where` test ([axis, ">" or "<=",
-  // value]); controls apply in order. Lighting normals are divided by the same factors and renormalized. Rounding is
-  // floor(x + 0.5) and square roots are written out, so tools/n64_build.rb matches byte for byte.
   const s16at = (d, o) => ((d[o] << 8) | d[o + 1]) << 16 >> 16, s8 = x => x << 24 >> 24;
   function partVertexOffsets(d, segNo, lists) { // the vertices a set of display lists loads (calls followed)
     const seen = new Set(), u32 = o => ((d[o] << 24) | (d[o + 1] << 16) | (d[o + 2] << 8) | d[o + 3]) >>> 0;
