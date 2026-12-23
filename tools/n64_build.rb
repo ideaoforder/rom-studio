@@ -258,6 +258,10 @@ module N64Studio
     if style["emblem"]
       spot = k == 1 ? style["emblem"] : hat_sized(h["frame"], style["emblem"], nil, k)
       move_emblems(p, out, seg_no, on_surface(h, tris, spot))
+      (h["emblems"] || []).each do |a|
+        c = add.(list_bytes.(a))
+        out[a & 0xFFFFFF, 32] = light.(h["lights"]["hat"]) + call.(c) + fin
+      end
     else
       (h["emblems"] || []).each { |a| out[a & 0xFFFFFF, 8] = fin }
     end

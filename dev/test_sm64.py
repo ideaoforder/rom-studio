@@ -220,7 +220,7 @@ with sync_playwright() as p:
     seg = js[0x800000:0x800000 + 0x35378]
     check("the hat (size 1.2) in the built ROM: same-size segment, cap lists call the hat, emblem moved onto it, wings moved, Ruby == page",
           js == rb and js[0x2ABCA8:0x2ABCAC] == (0x800000 + 0x35378).to_bytes(4, "big") and seg[0x116F8] == 0x06 and seg[0x18370] == 0x06
-          and seg[0x112B0] == 0x04 and seg[0x10410:0x10480] != bytes(pg.evaluate("Array.from(S.segs.mario.subarray(0x10410, 0x10480))")) and js[0x127D58:0x127D5E] != z64[0x127D58:0x127D5E])
+          and seg[0x112B0] == 0x03 and seg[0x18270] == 0x03 and seg[0x10410:0x10480] != bytes(pg.evaluate("Array.from(S.segs.mario.subarray(0x10410, 0x10480))")) and js[0x127D58:0x127D5E] != z64[0x127D58:0x127D5E])
     check("abilities in the built ROM (Ruby == page)", js == rb and js[0xD736:0xD738] != z64[0xD736:0xD738] and js[0x1001A:0x1001C] == bytes([0, 5]) and js[0x14CA6:0x14CA8] == bytes([0, 0]), (js == rb, js[0xD736:0xD738].hex(), js[0x1001A:0x1001C].hex(), js[0x14CA6:0x14CA8].hex()))
     check("power-up pictures in the built ROM", js[0x800000 + 0x90:0x800000 + 0x1090].hex().upper() == power["metal"] and js[0x800000 + 0x8090:0x800000 + 0x9090].hex().upper() == power["wing"])
     check("Ruby build == browser build", r.returncode == 0 and js == rb, r.stderr[-300:])

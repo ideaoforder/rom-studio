@@ -179,7 +179,10 @@
     const hatList = add([...list, ...END]);
     const runs = copies.map(c => add([...light(H.lights.under), ...call(c), ...light(H.lights.hat), ...call(hatList), ...END]));
     H.caps.forEach((a, i) => out.set([...call(runs[i]), ...END], at(a)));
-    if (style.emblem) moveEmblems(P, out, segNo, onSurface(H, tris, k === 1 ? style.emblem : hatSized(H.frame, style.emblem, null, k)));
+    if (style.emblem) { // lit as the hat (the lights left over from the body part drawn before can differ)
+      moveEmblems(P, out, segNo, onSurface(H, tris, k === 1 ? style.emblem : hatSized(H.frame, style.emblem, null, k)));
+      for (const a of H.emblems || []) { const c = add(listBytes(a)); out.set([...light(H.lights.hat), ...call(c), ...END], at(a)); }
+    }
     else for (const a of H.emblems || []) out.set(END, at(a));
     return out;
   }
