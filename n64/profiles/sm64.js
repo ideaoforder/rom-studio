@@ -88,7 +88,10 @@ window.N64_PROFILES.push({
   // the hat's sides. Not changed: the cap in his hand and the cap that flies off (other models).
   hat: { seg: "mario", caps: [0x040116F8, 0x04018370], drop: [0x040112B0, 0x04018270], fold: { axis: 1, max: 88 },
          lights: { under: 0x78, hat: 0x18 },
-         spare: [[0x4890, 0x7890]], // six eye pictures the game never shows (two unused closed, right, left, up, down)
+         spare: [[0x4890, 0x7890]],
+         // the hat frame (dev/gen_hats.rb): Size scales what sticks out of his head, above keep.u and past keep.r
+         frame: { center: [117, -2], up: [0.8949343616020251, -0.44619781310980877], fwd: [0.44619781310980877, 0.8949343616020251], keep: { u: 140, r: 156 } },
+         size: { min: 0.6, max: 1.4 }, // six eye pictures the game never shows (two unused closed, right, left, up, down)
          wings: [0x127D58, 0x127D90, 0x12844C, 0x128484, 0x128864, 0x12889C, 0x128F58, 0x128F90, 0x1292E0, 0x129318, 0x129944, 0x12997C, 0x129CCC, 0x129D04, 0x12A340, 0x12A378] },
   // Colours that live in pictures. `slot`: the pictures follow that colour slot (the moustache and sideburns are their
   // own pictures, but should match the hair). Otherwise the tint gets its own row (eye colour). `pick` says which

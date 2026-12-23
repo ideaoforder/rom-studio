@@ -120,11 +120,42 @@
   // Everything new goes in the segment's spare room (hat.spare: data the game never draws), so the segment keeps
   // its size (a bigger Mario runs the game out of memory): copies of the cap lists, the hat's vertices and list, and
   // one short list per cap that runs both; each cap list becomes a call to that. The emblem patches are emptied.
+  // Size: in the hat frame (u up, f forward, s sideways), u above keep.u and the radius past keep.r scale by k, so
+  // the hat still fits his head. Normals: the scaled directions' components divide by k, then renormalize.
+  // Same operations in the same order as tools/n64_build.rb, so the bytes match.
+  function hatSized(F, p, n, k) {
+    const [cx, cy] = F.center, [ux, uy] = F.up, [fx, fy] = F.fwd;
+    const dx = p[0] - cx, dy = p[1] - cy;
+    let u = dx * ux + dy * uy, f = dx * fx + dy * fy, s = p[2], ku = 1, kr = 1;
+    if (u > F.keep.u) { u = F.keep.u + (u - F.keep.u) * k; ku = k; }
+    const r = Math.sqrt(f * f + s * s);
+    let rf = 0, rs = 0;
+    if (r > F.keep.r) { const g = (F.keep.r + (r - F.keep.r) * k) / r; rf = f / r; rs = s / r; f = f * g; s = s * g; kr = k; }
+    const q = [cx + ux * u + fx * f, cy + uy * u + fy * f, s];
+    if (!n) return q;
+    let nu = n[0] * ux + n[1] * uy, nf = n[0] * fx + n[1] * fy, ns = n[2];
+    nu = nu / ku;
+    const nr = nf * rf + ns * rs, dr = nr / kr - nr; nf = nf + dr * rf; ns = ns + dr * rs;
+    const m = [ux * nu + fx * nf, uy * nu + fy * nf, ns], len = Math.sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+    return [q, len > 0 ? m.map(x => x / len) : [0, 0, 0]];
+  }
+  const rnd = v => Math.max(-32768, Math.min(32767, Math.floor(v + 0.5)));
+  function sizedVerts(F, bytes, k) {
+    if (k === 1) return bytes;
+    const out = bytes.slice();
+    for (let o = 0; o + 16 <= out.length; o += 16) {
+      const [q, n] = hatSized(F, [s16at(out, o), s16at(out, o + 2), s16at(out, o + 4)], [s8(out[o + 12]), s8(out[o + 13]), s8(out[o + 14])], k);
+      q.forEach((v, i) => { const w = rnd(v); out[o + 2 * i] = (w >> 8) & 255; out[o + 2 * i + 1] = w & 255; });
+      n.forEach((v, i) => { out[o + 12 + i] = Math.max(-127, Math.min(127, Math.floor(v * 127 + 0.5))) & 255; });
+    }
+    return out;
+  }
+  const cleanSize = (P, k) => { const z = (P.hat || {}).size; k = +k; return z && k && k !== 1 && k >= z.min && k <= z.max ? k : 1; };
   const hatStyle = (P, id) => (P.hats || []).find(h => h.id === id) || null;
   const cleanHat = (P, id) => (P.hat && hatStyle(P, id) ? id : "");
-  function applyHat(P, d, id) {
+  function applyHat(P, d, id, size) {
     const H = P.hat, style = hatStyle(P, id); if (!H || !style) return d;
-    const segNo = P.segments.find(s => s.id === H.seg).seg, base = segNo * 0x1000000, at = a => a & 0xFFFFFF;
+    const k = cleanSize(P, size), segNo = P.segments.find(s => s.id === H.seg).seg, base = segNo * 0x1000000, at = a => a & 0xFFFFFF;
     const { axis, max } = H.fold;
     for (const o of partVertexOffsets(d, segNo, H.caps)) if (s16at(d, o + 2 * axis) > max) d.set([(max >> 8) & 255, max & 255], o + 2 * axis);
     const w = (a, b) => [a >>> 24, (a >>> 16) & 255, (a >>> 8) & 255, a & 255, b >>> 24, (b >>> 16) & 255, (b >>> 8) & 255, b & 255];
@@ -139,7 +170,7 @@
     const copies = H.caps.map(a => add(listBytes(a)));
     const list = [];
     for (const b of style.batches) {
-      const v = add(b.v.match(/../g).map(x => parseInt(x, 16))), n = b.v.length / 32;
+      const v = add(sizedVerts(H.frame, Uint8Array.from(b.v.match(/../g).map(x => parseInt(x, 16))), k)), n = b.v.length / 32;
       list.push(...w(0x04000000 | ((n - 1) << 20) | (n * 16), v));
       for (let i = 0; i < b.t.length; i += 3) list.push(...w(0xBF000000, (b.t[i] * 10 << 16) | (b.t[i + 1] * 10 << 8) | b.t[i + 2] * 10));
     }
@@ -149,23 +180,24 @@
     for (const a of H.drop || []) out.set(END, at(a));
     return out;
   }
-  function hatPoints(P, rom, out, id) { // the ROM's own data that sits on the hat (the wing cap's wings): [x, y, ±z]
+  function hatPoints(P, rom, out, id, size) { // the ROM's own data that sits on the hat (the wing cap's wings): [x, y, ±z]
     const H = P.hat, style = hatStyle(P, id); if (!H || !style) return;
+    const k = cleanSize(P, size), [x, y, z] = (k === 1 ? style.wings : hatSized(H.frame, style.wings, null, k)).map(rnd);
     for (const o of H.wings || []) {
-      const [x, y, z] = style.wings, sz = s16at(rom, o + 4) < 0 ? -z : z;
+      const sz = s16at(rom, o + 4) < 0 ? -z : z;
       [x, y, sz].forEach((v, i) => out.set([(v >> 8) & 255, v & 255], o + 2 * i));
     }
   }
   // state: {colors: {slotId: {main: "RRGGBB", shade: "RRGGBB"}}, textures: {textureId: hex}, abilities: {id: value},
-  //         hat: hatId}
+  //         hat: hatId, hatSize: factor (1 = as made)}
   // An edited segment is unpacked, patched, and stored uncompressed past the end of the original ROM; the level script
   // command that loaded it (LOAD_MIO0, 0x18) becomes LOAD_RAW (0x17) pointing at the new copy. Nothing is recompressed.
   function build(P, rom, state, segs) {
     segs = segs || decodeSegments(P, rom);
-    const colors = state.colors || {}, texs = state.textures || {}, hat = cleanHat(P, state.hat);
+    const colors = state.colors || {}, texs = state.textures || {}, hat = cleanHat(P, state.hat), size = cleanSize(P, state.hatSize);
     const touched = new Set([...P.colors.filter(c => colors[c.id]), ...(P.textures || []).filter(t => texs[t.id]), ...(hat ? [P.hat] : [])].map(c => c.seg));
     const abil = state.abilities || {}, writes = (P.abilities || []).filter(a => abil[a.id] != null && abil[a.id] !== a.default).flatMap(a => abilityWrites(a, abil[a.id]));
-    const patch = out => { for (const [at, bytes] of writes) out.set(bytes, at); hatPoints(P, rom, out, hat); fixCrc(out); return out; };
+    const patch = out => { for (const [at, bytes] of writes) out.set(bytes, at); hatPoints(P, rom, out, hat, size); fixCrc(out); return out; };
     if (!touched.size) return patch(rom.slice());
     const out = new Uint8Array(P.rom.grow_to); out.set(rom);
     for (const s of P.segments) {
@@ -173,12 +205,12 @@
       let d = segs[s.id].slice();
       for (const c of P.colors) if (c.seg === s.id && colors[c.id]) writeSlot(d, c, colors[c.id]);
       for (const t of P.textures || []) if (t.seg === s.id && texs[t.id]) d.set(texs[t.id].match(/../g).map(x => parseInt(x, 16)), t.at);
-      if (hat && P.hat.seg === s.id) d = applyHat(P, d, hat);
+      if (hat && P.hat.seg === s.id) d = applyHat(P, d, hat, size);
       if (s.to + d.length > out.length) throw new Error(`${s.label} doesn't fit in the grown ROM.`);
       out.set(d, s.to);
       out.set([0x17, 0x0C, 0x00, s.seg], s.load); put32(out, s.load + 4, s.to); put32(out, s.load + 8, s.to + d.length);
     }
     return patch(out);
   }
-  root.N64Rom = { normalize, order, matches, mio0, crc, fixCrc, decodeSegments, slotColors, halfOf, texWords, wordsHex, hexWords, abilityWrites, f32hi, partVertexOffsets, cleanHat, applyHat, hatPoints, build };
+  root.N64Rom = { normalize, order, matches, mio0, crc, fixCrc, decodeSegments, slotColors, halfOf, texWords, wordsHex, hexWords, abilityWrites, f32hi, partVertexOffsets, cleanHat, cleanSize, applyHat, hatPoints, build };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -206,15 +206,19 @@ with sync_playwright() as p:
     pg.get_by_role("button", name="Top hat").click()
     check("a top hat in the preview (taller, more triangles)", pg.evaluate("S.hat") == "tophat" and top() > t0 + 150 and pg.evaluate("S.model.tris.length") > n0 + 100, (t0, top()))
     pg.click("#btnUndo"); check("Undo takes the hat off", pg.evaluate("S.hat") == ""); pg.click("#btnRedo")
-    pg.click("#btnCharCopy"); check("the hat is saved in the character", pg.evaluate("charStore().list.find(c => c.id === S.charId).hat") == "tophat")
+    t1 = top(); size = lambda v: pg.locator("input[aria-label='Hat size']").evaluate(f"(e) => {{ e.value = {v}; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }}")
+    size(0.6); t_small = top(); size(1.4)
+    check("the Size slider shrinks and grows the hat in the preview", t_small < t1 - 40 and top() > t1 + 40 and pg.evaluate("S.hatSize") == 1.4, (t_small, t1, top()))
+    pg.click("#btnUndo"); check("Undo takes the size back one step", pg.evaluate("S.hatSize") == 0.6); pg.click("#btnRedo")
+    pg.click("#btnCharCopy"); check("the hat and its size are saved in the character", pg.evaluate("[charStore().list.find(c => c.id === S.charId).hat, charStore().list.find(c => c.id === S.charId).hatSize]") == ["tophat", 1.4])
     pg.click("#btnCharDel"); pg.wait_for_timeout(100); pg.locator("#chars .char", has_text=me).first.click()
-    pg.click("button[data-tab=hat]"); pg.get_by_role("button", name="Elf's hat").click()
-    fits = pg.evaluate("S.P.hats.map(h => { try { return N64Rom.applyHat(S.P, S.segs.mario.slice(), h.id).length === S.segs.mario.length; } catch (e) { return e.message; } })")
+    pg.click("button[data-tab=hat]"); pg.get_by_role("button", name="Elf's hat").click(); size(1.2)
+    fits = pg.evaluate("S.P.hats.flatMap(h => [0.6, 1, 1.4].map(k => { try { return N64Rom.applyHat(S.P, S.segs.mario.slice(), h.id, k).length === S.segs.mario.length; } catch (e) { return e.message; } }))")
     check("every hat fits in the spare room (Mario's data keeps its size)", all(f is True for f in fits), fits)
     pg.click("button[data-tab=colours]")
     z, x, cfg, js, rb, r = download(pg, "edit")
     seg = js[0x800000:0x800000 + 0x35378]
-    check("the hat in the built ROM: same-size segment, cap lists call the hat, emblems empty, wings moved, Ruby == page",
+    check("the hat (size 1.2) in the built ROM: same-size segment, cap lists call the hat, emblems empty, wings moved, Ruby == page",
           js == rb and js[0x2ABCA8:0x2ABCAC] == (0x800000 + 0x35378).to_bytes(4, "big") and seg[0x116F8] == 0x06 and seg[0x18370] == 0x06
           and seg[0x112B0] == 0xB8 and seg[0x18270] == 0xB8 and js[0x127D58:0x127D5E] != z64[0x127D58:0x127D5E])
     check("abilities in the built ROM (Ruby == page)", js == rb and js[0xD736:0xD738] != z64[0xD736:0xD738] and js[0x1001A:0x1001C] == bytes([0, 5]) and js[0x14CA6:0x14CA8] == bytes([0, 0]), (js == rb, js[0xD736:0xD738].hex(), js[0x1001A:0x1001C].hex(), js[0x14CA6:0x14CA8].hex()))
@@ -269,8 +273,8 @@ if n64.available():
           const fs = require("fs"); process.stdout.write(Buffer.from(N64Rom.build(N64_PROFILES[0], new Uint8Array(fs.readFileSync("{T}/clean.z64")), {json.dumps(st)})));"""
         return subprocess.run(["node", "-e", js], capture_output=True, check=True).stdout
     cases = {"clean": {}, "luigi": {"jump": "higher", "gravity": "floaty"}, "fast": {"speed": "fast", "lives": 10, "endless": True},
-             "tiny_tall": {"size": "tiny", "shape": "verytall"}, "hat": "beanie"}  # the biggest hat
-    with ThreadPoolExecutor(2) as ex: got = dict(zip(cases, ex.map(lambda ab: measure(hat_rom({"hat": ab}) if isinstance(ab, str) else ability_rom(ab) if ab else z64), cases.values())))
+             "tiny_tall": {"size": "tiny", "shape": "verytall"}, "hat": "beanie"}  # the biggest hat, at the biggest size
+    with ThreadPoolExecutor(2) as ex: got = dict(zip(cases, ex.map(lambda ab: measure(hat_rom({"hat": ab, "hatSize": 1.4}) if isinstance(ab, str) else ability_rom(ab) if ab else z64), cases.values())))
     c, l, f, t = got["clean"], got["luigi"], got["fast"], got["tiny_tall"]
     print("   measured:", got)
     check("clean: jump, run, a life lost", c.get("jump", 0) > 200 and 31 < c.get("speed", 0) < 33 and c.get("lives") == (4, 3), c)
@@ -292,7 +296,7 @@ if mupen and shutil.which("xvfb-run"):
                         "--gfx", "mupen64plus-video-rice", "--audio", "dummy", "--input", "dummy", "--testshots", "1200", "--sshotdir", d, rom], env=env, capture_output=True)
         fs = sorted(os.listdir(d)); return Image.open(f"{d}/{fs[-1]}").convert("RGB") if fs else None
     # the demo replays recorded input, so abilities would send Mario somewhere else: colours and pictures only here
-    looks = {k: v for k, v in cfg["state"].items() if k not in ("abilities", "hat")}
+    looks = {k: v for k, v in cfg["state"].items() if k not in ("abilities", "hat", "hatSize")}
     js_build = f"""global.window = global; window.N64_PROFILES = []; for (const f of ["lib/rom.js", "profiles/sm64.js"]) require("{REPO}/n64/" + f);
       const fs = require("fs"); fs.writeFileSync("{T}/looks.z64", N64Rom.build(N64_PROFILES[0], new Uint8Array(fs.readFileSync("{T}/clean.z64")), {json.dumps(looks)}));"""
     subprocess.run(["node", "-e", js_build], check=True)

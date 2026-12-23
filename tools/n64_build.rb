@@ -145,13 +145,79 @@ module N64Studio
     seen.keys.sort
   end
 
+  # Size (see n64/lib/rom.js hatSized: same operations, same order)
+  def rnd(v) = (v + 0.5).floor.clamp(-32768, 32767)
+
+  def hat_sized(fr, pt, n, k)
+    cx, cy = fr["center"]
+    ux, uy = fr["up"]
+    fx, fy = fr["fwd"]
+    ku_lim, kr_lim = fr["keep"]["u"], fr["keep"]["r"]
+    dx = pt[0] - cx
+    dy = pt[1] - cy
+    u = dx * ux + dy * uy
+    f = dx * fx + dy * fy
+    s = pt[2]
+    ku = kr = 1
+    if u > ku_lim
+      u = ku_lim + (u - ku_lim) * k
+      ku = k
+    end
+    r = Math.sqrt(f * f + s * s)
+    rf = rs = 0
+    if r > kr_lim
+      g = (kr_lim + (r - kr_lim) * k) / r
+      rf = f / r
+      rs = s / r
+      f *= g
+      s *= g
+      kr = k
+    end
+    q = [cx + ux * u + fx * f, cy + uy * u + fy * f, s]
+    return q unless n
+
+    nu = n[0] * ux + n[1] * uy
+    nf = n[0] * fx + n[1] * fy
+    ns = n[2]
+    nu /= ku
+    nr = nf * rf + ns * rs
+    dr = nr / kr - nr
+    nf += dr * rf
+    ns += dr * rs
+    m = [ux * nu + fx * nf, uy * nu + fy * nf, ns]
+    len = Math.sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2])
+    [q, len.positive? ? m.map { |x| x / len } : [0, 0, 0]]
+  end
+
+  def sized_verts(fr, bytes, k)
+    return bytes if k == 1
+
+    out = bytes.dup
+    (0...out.bytesize / 16).each do |i|
+      o = 16 * i
+      x, y, z = out[o, 6].unpack("s>3")
+      n = out[o + 12, 3].unpack("c3")
+      q, nn = hat_sized(fr, [x, y, z], n, k)
+      out[o, 6] = q.map { |v| rnd(v) }.pack("s>3")
+      out[o + 12, 3] = nn.map { |v| (v * 127 + 0.5).floor.clamp(-127, 127) }.pack("c3")
+    end
+    out
+  end
+
+  def clean_size(p, k)
+    z = (p["hat"] || {})["size"]
+    k = k.to_f
+    z && k != 0 && k != 1 && k >= z["min"] && k <= z["max"] ? k : 1
+  end
+
   def hat_style(p, id) = (p["hats"] || []).find { |h| h["id"] == id }
   def clean_hat(p, id) = p["hat"] && hat_style(p, id) ? id : ""
 
-  def apply_hat(p, d, id)
+  def apply_hat(p, d, id, size)
     h, style = p["hat"], hat_style(p, id)
     return d unless h && style
 
+    k = clean_size(p, size)
     seg_no = p["segments"].find { |s| s["id"] == h["seg"] }["seg"]
     base = seg_no * 0x1000000
     axis, max = h["fold"]["axis"], h["fold"]["max"]
@@ -177,7 +243,7 @@ module N64Studio
     copies = h["caps"].map { |a| add.(list_bytes.(a)) }
     list = +"".b
     style["batches"].each do |b|
-      v = add.([b["v"]].pack("H*"))
+      v = add.(sized_verts(h["frame"], [b["v"]].pack("H*"), k))
       n = b["v"].size / 32
       list << w.(0x04000000 | ((n - 1) << 20) | (n * 16), v)
       b["t"].each_slice(3) { |x, y, z| list << w.(0xBF000000, (x * 10 << 16) | (y * 10 << 8) | z * 10) }
@@ -189,12 +255,13 @@ module N64Studio
     out
   end
 
-  def hat_points(p, rom, out, id)
+  def hat_points(p, rom, out, id, size)
     h, style = p["hat"], hat_style(p, id)
     return unless h && style
 
+    k = clean_size(p, size)
+    x, y, z = (k == 1 ? style["wings"] : hat_sized(h["frame"], style["wings"], nil, k)).map { |v| rnd(v) }
     (h["wings"] || []).each do |o|
-      x, y, z = style["wings"]
       out[o, 6] = [x, y, s16(rom, o + 4).negative? ? -z : z].pack("s>3")
     end
   end
@@ -203,6 +270,7 @@ module N64Studio
     colors = state["colors"] || {}
     texs = state["textures"] || {}
     hat = clean_hat(p, state["hat"])
+    size = clean_size(p, state["hatSize"])
     touched = (p["colors"].select { |c| colors[c["id"]] } + (p["textures"] || []).select { |t| texs[t["id"]] } +
                (hat.empty? ? [] : [p["hat"]])).map { |c| c["seg"] }.uniq
     out = rom.b.dup
@@ -215,7 +283,7 @@ module N64Studio
         d = segs[s["id"]].dup
         p["colors"].each { |c| write_slot(d, c, colors[c["id"]]) if c["seg"] == s["id"] && colors[c["id"]] }
         (p["textures"] || []).each { |t| d[t["at"], t["w"] * t["h"] * 2] = [texs[t["id"]]].pack("H*") if t["seg"] == s["id"] && texs[t["id"]] }
-        d = apply_hat(p, d, hat) if !hat.empty? && p["hat"]["seg"] == s["id"]
+        d = apply_hat(p, d, hat, size) if !hat.empty? && p["hat"]["seg"] == s["id"]
         raise "#{s['label']} doesn't fit in the grown ROM." if s["to"] + d.bytesize > out.bytesize
 
         out[s["to"], d.bytesize] = d
@@ -229,7 +297,7 @@ module N64Studio
 
       ability_writes(a, v).each { |at, bytes| out[at, bytes.bytesize] = bytes }
     end
-    hat_points(p, rom, out, hat)
+    hat_points(p, rom, out, hat, size)
     out[0x10, 8] = crc(out).pack("N2")
     out
   end
